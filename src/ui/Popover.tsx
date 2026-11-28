@@ -1,0 +1,154 @@
+import { useEffect, useRef, useState } from 'react';
+import { DYNAMICS } from '../model/dynamics';
+import { parseKey } from '../model/pitch';
+import { cmd, type PopKind } from '../store';
+
+interface Spec {
+  title: string;
+  icon: string;
+  placeholder: string;
+  hint: string;
+  chips: string[];
+  /** returns true when the text was understood and applied */
+  apply: (text: string) => boolean;
+  /** plain-words meaning of a value, shown while choosing */
+  describe?: (text: string) => string | null;
+  stay?: boolean;
+}
+
+const SPECS: Record<PopKind, Spec> = {
+  dynamics: {
+    title: 'Dynamic',
+    icon: '',
+    placeholder: 'mf',
+    hint: 'pp · p · mp · mf · f · ff · sfz · fp',
+    chips: ['pp', 'p', 'mp', 'mf', 'f', 'ff'],
+    apply: (t) => /^(p{1,3}|f{1,3}|mp|mf|sf|sfz|fp|fz)$/.test(t) && (cmd.addDynamic(t), true),
+    describe: (t) => (DYNAMICS[t] ? `${DYNAMICS[t].name} — ${DYNAMICS[t].meaning}` : null),
+  },
+  meter: {
+    title: 'Time signature',
+    icon: '',
+    placeholder: '3/4',
+    hint: 'beats / unit — e.g. 6/8',
+    chips: ['2/4', '3/4', '4/4', '6/8', '5/4', '9/8'],
+    apply: (t) => {
+      const m = /^(\d{1,2})\s*\/\s*(1|2|4|8|16)$/.exec(t === 'c' ? '4/4' : t);
+      if (!m || +m[1] < 1 || +m[1] > 24) return false;
+      cmd.setMeter(+m[1], +m[2]);
+      return true;
+    },
+  },
+  key: {
+    title: 'Key signature',
+    icon: '',
+    placeholder: 'Bb',
+    hint: 'D · Bb · F#m · or 3# / 2b',
+    chips: ['C', 'G', 'D', 'A', 'F', 'Bb', 'Eb', 'Am', 'Dm'],
+    apply: (t) => {
+      const f = parseKey(t);
+      if (f === null) return false;
+      cmd.setKey(f);
+      return true;
+    },
+  },
+  tempo: {
+    title: 'Tempo',
+    icon: '',
+    placeholder: 'Allegro 132',
+    hint: 'bpm, optionally after a word',
+    chips: ['Adagio 60', 'Andante 84', 'Moderato 108', 'Allegro 132', 'Presto 176'],
+    apply: (t) => {
+      const m = /^(?:(.*?)\s+)?(?:q\s*=\s*)?(\d{2,3})$/.exec(t);
+      if (!m || +m[2] < 20 || +m[2] > 320) return false;
+      cmd.setTempo(+m[2], m[1]?.trim() || undefined);
+      return true;
+    },
+  },
+  bars: {
+    title: 'Bars',
+    icon: '',
+    placeholder: '+4',
+    hint: 'add with +n, remove from the end with −n',
+    chips: ['+1', '+4', '+8', '-1'],
+    apply: (t) => {
+      const m = /^([+-]?\d{1,3})$/.exec(t);
+      if (!m || +m[1] === 0) return false;
+      cmd.addBars(+m[1]);
+      return true;
+    },
+  },
+  lyrics: {
+    title: 'Lyric',
+    icon: '',
+    placeholder: 'syllable',
+    hint: 'Enter moves to the next note · empty clears',
+    chips: [],
+    apply: (t) => (cmd.setLyric(t), true),
+    stay: true,
+  },
+};
+
+export function Popover({ kind, left, top }: { kind: PopKind; left: number; top: number }) {
+  const spec = SPECS[kind];
+  const [text, setText] = useState('');
+  const [bad, setBad] = useState(false);
+  const [hover, setHover] = useState<string | null>(null);
+  const desc = spec.describe?.(hover ?? text.trim()) ?? null;
+  const input = useRef<HTMLInputElement>(null);
+
+  useEffect(() => {
+    input.current?.focus();
+  }, [kind]);
+
+  const commit = (value: string) => {
+    const t = value.trim();
+    if (!t && !spec.stay) return cmd.openPopover(null);
+    if (!spec.apply(t)) {
+      setBad(true);
+      setTimeout(() => setBad(false), 380);
+      return;
+    }
+    if (spec.stay && t) return setText('');
+    cmd.openPopover(null);
+  };
+
+  return (
+    <div className={`popover ${bad ? 'bad' : ''}`} style={{ left, top }} onPointerDown={(e) => e.stopPropagation()}>
+      <div className="popover-row">
+        <span className="popover-icon" aria-hidden>
+          {spec.icon}
+        </span>
+        <input
+          ref={input}
+          value={text}
+          aria-label={spec.title}
+          placeholder={spec.placeholder}
+          spellCheck={false}
+          autoComplete="off"
+          onChange={(e) => setText(e.target.value)}
+          onBlur={() => cmd.openPopover(null)}
+          onKeyDown={(e) => {
+            e.stopPropagation();
+            if (e.key === 'Enter') commit(text);
+            if (e.key === 'Escape') cmd.openPopover(null);
+          }}
+        />
+        <span className="popover-title">{spec.title}</span>
+      </div>
+      {spec.describe && <p className="popover-desc">{desc ?? 'Hover a marking or type one to see what it means.'}</p>}
+      <div className="popover-foot">
+        {spec.chips.length ? (
+          spec.chips.map((c) => (
+            <button key={c} title={spec.describe?.(c) ?? undefined} onMouseEnter={() => setHover(c)} onMouseLeave={() => setHover(null)} onMouseDown={(e) => (e.preventDefault(), commit(c))}>
+              {c}
+            </button>
+          ))
+        ) : (
+          <span />
+        )}
+        <span className="popover-hint">{spec.hint}</span>
+      </div>
+    </div>
+  );
+}

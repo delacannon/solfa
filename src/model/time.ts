@@ -1,0 +1,120 @@
+import { WHOLE, type Flow } from './types';
+
+export interface Meter {
+  num: number;
+  den: number;
+}
+
+export interface BarInfo {
+  index: number;
+  start: number;
+  len: number;
+  meter: Meter;
+  fifths: number;
+  /** meter / key differs from the previous bar (or first bar) */
+  meterChange: boolean;
+  keyChange: boolean;
+  /** ticks missing at the front of a pickup bar (0 for a full bar): its music sits at the end of the meter */
+  lead: number;
+  /** number printed for this bar: a pickup bar is 0, the bar after it 1 */
+  number: number;
+}
+
+export const barLen = (m: Meter) => (WHOLE / m.den) * m.num;
+
+const at = <T extends { bar: number }>(list: T[], bar: number): T | undefined => {
+  let hit: T | undefined;
+  for (const c of list) if (c.bar <= bar && (!hit || c.bar >= hit.bar)) hit = c;
+  return hit;
+};
+
+export function barMap(flow: Flow): BarInfo[] {
+  const out: BarInfo[] = [];
+  let start = 0;
+  let prevMeter: Meter | null = null;
+  let prevFifths: number | null = null;
+  const first = at(flow.meters, 0) ?? { num: 4, den: 4 };
+  const hasPickup = !!flow.pickup && flow.pickup > 0 && flow.pickup < barLen(first);
+  for (let b = 0; b < flow.bars; b++) {
+    const m = at(flow.meters, b) ?? { num: 4, den: 4 };
+    const fifths = at(flow.keys, b)?.fifths ?? 0;
+    const meter = { num: m.num, den: m.den };
+    const full = barLen(meter);
+    const pickup = b === 0 && flow.pickup && flow.pickup > 0 && flow.pickup < full ? flow.pickup : 0;
+    const len = pickup || full;
+    out.push({
+      index: b,
+      start,
+      len,
+      meter,
+      fifths,
+      meterChange: !prevMeter || prevMeter.num !== meter.num || prevMeter.den !== meter.den,
+      keyChange: prevFifths === null ? fifths !== 0 : prevFifths !== fifths,
+      lead: full - len,
+      number: b + (hasPickup ? 0 : 1),
+    });
+    prevMeter = meter;
+    prevFifths = fifths;
+    start += len;
+  }
+  return out;
+}
+
+export function barAt(bars: BarInfo[], pos: number): BarInfo {
+  for (let i = bars.length - 1; i >= 0; i--) if (bars[i].start <= pos) return bars[i];
+  return bars[0];
+}
+
+export const flowLength = (bars: BarInfo[]) => {
+  const last = bars[bars.length - 1];
+  return last ? last.start + last.len : 0;
+};
+
+export const tempoAtBar = (flow: Flow, bar: number) => at(flow.tempos, bar)?.bpm ?? 96;
+
+/** Seconds from flow start for a tick position, honouring tempo changes. */
+export function secondsAt(flow: Flow, bars: BarInfo[], pos: number): number {
+  let t = 0;
+  for (const b of bars) {
+    if (b.start >= pos) break;
+    const span = Math.min(pos, b.start + b.len) - b.start;
+    t += (span / 96) * (60 / tempoAtBar(flow, b.index));
+  }
+  return t;
+}
+
+export function posAtSeconds(flow: Flow, bars: BarInfo[], sec: number): number {
+  let t = 0;
+  for (const b of bars) {
+    const spt = 60 / tempoAtBar(flow, b.index) / 96;
+    const d = b.len * spt;
+    if (t + d > sec) return b.start + (sec - t) / spt;
+    t += d;
+  }
+  return flowLength(bars);
+}
+
+/**
+ * The order playback walks the flow in: straight through, taking each repeated section twice.
+ * A repeat end without a start goes back to the first full bar.
+ */
+export function playOrder(flow: Flow, bars: BarInfo[]): { from: number; to: number }[] {
+  const rep = flow.repeats ?? [];
+  const out: { from: number; to: number }[] = [];
+  const taken = new Set<number>();
+  let home = bars[0]?.lead ? 1 : 0;
+  let segStart = 0;
+  for (let i = 0; i < bars.length; i++) {
+    const r = rep.find((x) => x.bar === i);
+    if (r?.start) home = i;
+    if (r?.end && !taken.has(i)) {
+      taken.add(i);
+      out.push({ from: segStart, to: bars[i].start + bars[i].len });
+      segStart = bars[Math.min(home, i)].start;
+      i = Math.min(home, i) - 1;
+    }
+  }
+  const total = flowLength(bars);
+  if (segStart < total) out.push({ from: segStart, to: total });
+  return out;
+}

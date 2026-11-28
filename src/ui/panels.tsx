@@ -1,0 +1,393 @@
+import { CornerDownLeft, Download, FileDown, FileMusic, FolderOpen, Printer, Spline, Link2 } from 'lucide-react';
+import { useShallow } from 'zustand/react/shallow';
+import { PAGES, dynGlyphs } from '../engine/layout';
+import { describeDynamic } from '../model/dynamics';
+import { keyLabel, pitchName, sortPitches } from '../model/pitch';
+import { barAt, barMap, tempoAtBar } from '../model/time';
+import type { Artic, Dynamic, LayoutOptions, PageSize } from '../model/types';
+import { activeFlow, activeLayout, anchor, cmd, locate, staffInfo, useStore, type PopKind } from '../store';
+import { file } from './actions';
+import { DURS, Field, G, Glyph, Kbd, Tool, durName } from './bits';
+import { Progression } from './Progression';
+
+/* ───────────── Write: tool rail ───────────── */
+
+const ARTICS: { a: Artic; glyph: string; keys?: string; dy: number }[] = [
+  { a: 'staccato', glyph: G.staccato, keys: ']', dy: -4 },
+  { a: 'accent', glyph: G.accent, keys: '[', dy: 0 },
+  { a: 'tenuto', glyph: G.tenuto, keys: "'", dy: -4 },
+  { a: 'marcato', glyph: G.marcato, keys: '\\', dy: 2 },
+  { a: 'fermata', glyph: G.fermata, dy: 4 },
+];
+
+export function WriteRail() {
+  const dur = useStore((s) => s.dur);
+  const dotted = useStore((s) => s.dotted);
+  const chord = useStore((s) => s.chord);
+  const acc = useStore((s) => s.acc);
+  const caret = useStore((s) => !!s.caret);
+  const sel = useStore((s) => s.sel);
+  const project = useStore((s) => s.project);
+  const inputVoice = useStore((s) => s.voice);
+  const grace = useStore((s) => s.grace);
+  const first = sel[0] ? locate(project, sel[0])?.ev : undefined;
+  const voice = !caret && first ? (first.voice ?? 0) : inputVoice;
+  const selAlter = !caret && first ? first.pitches[0]?.alter : null;
+  const artics = first?.artics ?? [];
+
+  return (
+    <aside className="rail" aria-label="Note tools">
+      <Tool tip={caret ? 'Stop note input' : 'Start note input'} keys="Shift N" on={caret} className="tool-input" onClick={cmd.toggleInput}>
+        <svg width="22" height="22" viewBox="0 0 22 22" aria-hidden>
+          <path d="M11 2v18M7 2h8M7 20h8" stroke="currentColor" strokeWidth="1.8" fill="none" strokeLinecap="round" />
+        </svg>
+      </Tool>
+      <div className="rail-sep" />
+      {[...DURS].reverse().map((d) => (
+        <Tool key={d.base} tip={`${d.name} note`} keys={d.key} on={dur === d.base} onClick={() => cmd.setDur(d.base)}>
+          <Glyph code={d.glyph} dy={d.dy} />
+        </Tool>
+      ))}
+      <div className="rail-sep" />
+      <Tool tip="Rhythm dot" keys="." on={dotted} onClick={cmd.toggleDot}>
+        <Glyph code={G.d96 + ' ' + G.dot} dy={9} scale={0.85} />
+      </Tool>
+      <Tool tip="Rest" keys="," disabled={!caret} onClick={cmd.inputRest}>
+        <Glyph code={G.rest} dy={-2} />
+      </Tool>
+      <Tool tip="Chord mode — stack pitches" keys="Q" on={chord} onClick={cmd.toggleChord}>
+        <svg width="26" height="26" viewBox="0 0 40 40" aria-hidden>
+          {[10, 20, 30].map((y) => (
+            <text key={y} x="20" y={y + 4} textAnchor="middle" fontFamily="Bravura" fontSize="26" fill="currentColor">
+              {G.head}
+            </text>
+          ))}
+        </svg>
+      </Tool>
+      <Tool tip="Triplet — three in the time of two" keys=";" disabled={!caret} onClick={cmd.triplet}>
+        <span className="tool-text">3</span>
+      </Tool>
+      <Tool tip="Grace notes — lean on the note at the caret" keys="/" on={grace} disabled={!caret} onClick={cmd.toggleGrace}>
+        <Glyph code={G.d48} dy={9} scale={0.62} />
+      </Tool>
+      <Tool
+        tip={caret ? `Voice ${voice + 1} — next voice on this staff` : sel.length ? `Voice ${voice + 1} — move selection to next voice` : `Voice ${voice + 1}`}
+        keys="V"
+        on={voice > 0}
+        onClick={() => cmd.setVoice(voice + 1)}
+      >
+        <span className="tool-text voice">
+          <i>v</i>
+          {voice + 1}
+        </span>
+      </Tool>
+      <div className="rail-sep" />
+      {(
+        [
+          [-1, G.flat, 'Flat', '-'],
+          [0, G.natural, 'Natural', '0'],
+          [1, G.sharp, 'Sharp', '='],
+        ] as const
+      ).map(([a, g, name, key]) => (
+        <Tool key={name} tip={name} keys={key} on={caret ? acc === a : selAlter === a && a !== 0} onClick={() => cmd.setAcc(a)}>
+          <Glyph code={g} dy={-2} scale={1.1} />
+        </Tool>
+      ))}
+      <div className="rail-sep" />
+      <Tool tip="Tie" keys="T" onClick={cmd.tie}>
+        <Link2 size={18} strokeWidth={1.7} />
+      </Tool>
+      <Tool tip="Slur over selection" keys="S" onClick={cmd.slur}>
+        <Spline size={18} strokeWidth={1.7} />
+      </Tool>
+      <div className="rail-sep" />
+      {ARTICS.map((x) => (
+        <Tool key={x.a} tip={x.a[0].toUpperCase() + x.a.slice(1)} keys={x.keys} on={artics.includes(x.a)} onClick={() => cmd.toggleArtic(x.a)}>
+          <Glyph code={x.glyph} dy={x.dy} scale={1.15} />
+        </Tool>
+      ))}
+    </aside>
+  );
+}
+
+/* ───────────── Write: inspector ───────────── */
+
+const TILES: { kind: PopKind; label: string; keys: string; icon: string; text?: boolean }[] = [
+  { kind: 'key', label: 'Key', keys: 'Shift K', icon: G.sharp },
+  { kind: 'meter', label: 'Meter', keys: 'Shift M', icon: '' },
+  { kind: 'tempo', label: 'Tempo', keys: 'Shift T', icon: '' },
+  { kind: 'dynamics', label: 'Dynamics', keys: 'Shift D', icon: G.mf },
+  { kind: 'lyrics', label: 'Lyrics', keys: 'Shift L', icon: 'la', text: true },
+  { kind: 'bars', label: 'Bars', keys: 'Shift B', icon: '+', text: true },
+];
+
+const SHORTCUTS: [string, string][] = [
+  ['Shift N', 'note input on / off'],
+  ['A – G', 'enter pitch'],
+  ['3 – 8', '32nd … whole'],
+  ['. , Q', 'dot · rest · chord'],
+  ['0 - =', 'natural · flat · sharp'],
+  ['T  S', 'tie · slur'],
+  ['Alt ↑↓', 'move by step'],
+  ['Ctrl Alt ↑↓', 'move by octave'],
+  ['Space', 'play / stop'],
+  ['Ctrl K', 'every command'],
+];
+
+export function WriteInspector() {
+  const project = useStore((s) => s.project);
+  const sel = useStore((s) => s.sel);
+  const selDyn = useStore((s) => s.selDyn);
+  const caret = useStore((s) => s.caret);
+  const a = useStore(useShallow((s) => anchor(s)));
+  const flow = useStore((s) => activeFlow(s));
+  const bars = barMap(flow);
+  const here = a ? barAt(bars, Math.min(a.pos, bars[bars.length - 1].start)) : bars[0];
+  const first = sel[0] ? locate(project, sel[0]) : null;
+  let dyn: { d: Dynamic; key: string } | null = null;
+  if (selDyn) for (const [key, t] of Object.entries(flow.tracks)) for (const d of t.dynamics) if (d.id === selDyn) dyn = { d, key };
+
+  return (
+    <aside className="inspector">
+      <section>
+        <h3>Notations</h3>
+        <div className="tiles">
+          {TILES.map((t) => (
+            <button key={t.kind} className="tile" onClick={() => cmd.openPopover(t.kind)}>
+              <span className={`tile-icon ${t.text ? 'as-text' : ''}`}>{t.icon}</span>
+              <span className="tile-label">{t.label}</span>
+              <Kbd>{t.keys}</Kbd>
+            </button>
+          ))}
+        </div>
+      </section>
+
+      <section>
+        <h3>{caret ? 'Caret' : sel.length ? 'Selection' : selDyn ? 'Selection' : 'Here'}</h3>
+        <div className="readout">
+          {first && !caret ? (
+            <>
+              <p className="readout-big">{sel.length > 1 ? `${sel.length} notes` : sortPitches(first.ev.pitches).map(pitchName).join(' · ')}</p>
+              <dl>
+                <dt>Value</dt>
+                <dd>{durName(first.ev.dur)}</dd>
+                <dt>Staff</dt>
+                <dd>{staffInfo(project, first.key).player?.name}</dd>
+                <dt>Bar</dt>
+                <dd>
+                  {here.index + 1}, beat {+((first.ev.pos - here.start) / 96 + 1).toFixed(2)}
+                </dd>
+              </dl>
+            </>
+          ) : dyn ? (
+            <>
+              <p className="readout-big readout-dyn">
+                <span className="dyn-glyph">{dynGlyphs(dyn.d.text)}</span> {describeDynamic(dyn.d.text).name}
+              </p>
+              <p className="readout-note readout-meaning">{describeDynamic(dyn.d.text).meaning}</p>
+              <dl>
+                <dt>Staff</dt>
+                <dd>{staffInfo(project, dyn.key).player?.name}</dd>
+                <dt>Bar</dt>
+                <dd>
+                  {barAt(bars, dyn.d.pos).index + 1}, beat {+((dyn.d.pos - barAt(bars, dyn.d.pos).start) / 96 + 1).toFixed(2)}
+                </dd>
+                <dt>Plays</dt>
+                <dd>from here until the next dynamic</dd>
+              </dl>
+              <p className="readout-note">
+                <Kbd>Del</Kbd> removes it · <Kbd>Shift D</Kbd> adds another
+              </p>
+            </>
+          ) : selDyn ? (
+            <p className="readout-note">Dynamic selected — press Delete to remove it.</p>
+          ) : (
+            <>
+              <p className="readout-big">Bar {here.index + 1}</p>
+              <dl>
+                <dt>Key</dt>
+                <dd>{keyLabel(here.fifths)}</dd>
+                <dt>Meter</dt>
+                <dd>
+                  {here.meter.num}/{here.meter.den}
+                </dd>
+                <dt>Tempo</dt>
+                <dd>♩ = {tempoAtBar(flow, here.index)}</dd>
+                {a && (
+                  <>
+                    <dt>Staff</dt>
+                    <dd>{staffInfo(project, a.staffKey).player?.name}</dd>
+                  </>
+                )}
+              </dl>
+              {!caret && (
+                <p className="readout-note">
+                  Double-click a bar or press <Kbd>Shift N</Kbd> to write.
+                </p>
+              )}
+            </>
+          )}
+        </div>
+      </section>
+
+      <Progression />
+      <section>
+        <h3>Keys worth knowing</h3>
+        <ul className="cheats">
+          {SHORTCUTS.map(([k, d]) => (
+            <li key={k}>
+              <Kbd>{k}</Kbd>
+              <span>{d}</span>
+            </li>
+          ))}
+        </ul>
+      </section>
+    </aside>
+  );
+}
+
+/* ───────────── Engrave ───────────── */
+
+function Slider({ label, k, min, max, step, unit, opts }: { label: string; k: keyof LayoutOptions; min: number; max: number; step: number; unit: string; opts: LayoutOptions }) {
+  const v = opts[k] as number;
+  return (
+    <Field label={label} value={`${+v.toFixed(2)}${unit}`}>
+      <input
+        type="range"
+        min={min}
+        max={max}
+        step={step}
+        value={v}
+        style={{ ['--fill' as string]: `${((v - min) / (max - min)) * 100}%` }}
+        onPointerDown={() => cmd.setOpt({ [k]: v })}
+        onChange={(e) => cmd.setOpt({ [k]: +e.target.value }, false)}
+      />
+    </Field>
+  );
+}
+
+function PageControls({ opts }: { opts: LayoutOptions }) {
+  return (
+    <>
+      <Field label="Paper">
+        <div className="seg">
+          {(Object.keys(PAGES) as PageSize[]).map((p) => (
+            <button key={p} className={opts.page === p ? 'on' : ''} onClick={() => cmd.setOpt({ page: p })}>
+              {p}
+            </button>
+          ))}
+        </div>
+      </Field>
+      <Field label="Orientation">
+        <div className="seg">
+          <button className={!opts.landscape ? 'on' : ''} onClick={() => cmd.setOpt({ landscape: false })}>
+            Portrait
+          </button>
+          <button className={opts.landscape ? 'on' : ''} onClick={() => cmd.setOpt({ landscape: true })}>
+            Landscape
+          </button>
+        </div>
+      </Field>
+    </>
+  );
+}
+
+export function EngraveInspector() {
+  const layout = useStore((s) => activeLayout(s));
+  const flow = useStore((s) => activeFlow(s));
+  const a = useStore(useShallow((s) => anchor(s)));
+  const o = layout.opts;
+  const bar = a ? barAt(barMap(flow), a.pos).index : 0;
+  const broken = flow.breaks.includes(bar);
+  return (
+    <aside className="inspector">
+      <section>
+        <h3>Page</h3>
+        <PageControls opts={o} />
+        <Slider label="Margins" k="margin" min={6} max={30} step={0.5} unit=" mm" opts={o} />
+      </section>
+      <section>
+        <h3>Staves</h3>
+        <Slider label="Staff size" k="staffSize" min={3.5} max={9.5} step={0.1} unit=" mm" opts={o} />
+        <Slider label="Staff gap" k="staffGap" min={3} max={14} step={0.25} unit=" sp" opts={o} />
+        <Slider label="System gap" k="systemGap" min={4} max={20} step={0.25} unit=" sp" opts={o} />
+      </section>
+      <section>
+        <h3>Spacing & casting-off</h3>
+        <Slider label="Note spacing" k="spacing" min={0.6} max={1.8} step={0.02} unit="×" opts={o} />
+        <Field label="Bars per system" value={o.barsPerSystem ? String(o.barsPerSystem) : 'auto'}>
+          <div className="seg">
+            {[0, 2, 3, 4, 5, 6, 8].map((n) => (
+              <button key={n} className={o.barsPerSystem === n ? 'on' : ''} onClick={() => cmd.setOpt({ barsPerSystem: n })}>
+                {n || 'Auto'}
+              </button>
+            ))}
+          </div>
+        </Field>
+        <label className="check">
+          <input type="checkbox" checked={o.barNumbers} onChange={(e) => cmd.setOpt({ barNumbers: e.target.checked })} />
+          Bar numbers at system starts
+        </label>
+        <label className="check" title="Clarinets, horns, saxophones… shown as the player reads them, with their own key signature">
+          <input type="checkbox" checked={!!o.transposed} onChange={(e) => cmd.setOpt({ transposed: e.target.checked })} />
+          Transposed pitch (off = concert pitch)
+        </label>
+      </section>
+      <section>
+        <h3>System break</h3>
+        <button className="btn wide" disabled={bar === 0} onClick={cmd.toggleBreak}>
+          <CornerDownLeft size={15} />
+          {broken ? `Remove break before bar ${bar + 1}` : `Break system before bar ${bar + 1}`}
+          <Kbd>Shift S</Kbd>
+        </button>
+        <p className="readout-note">Click any bar to choose where the break goes. Options apply to “{layout.name}” only.</p>
+      </section>
+    </aside>
+  );
+}
+
+/* ───────────── Print ───────────── */
+
+export function PrintInspector() {
+  const project = useStore((s) => s.project);
+  const layout = useStore((s) => activeLayout(s));
+  return (
+    <aside className="inspector">
+      <section>
+        <h3>Layout to print</h3>
+        <div className="list">
+          {project.layouts.map((l) => (
+            <button key={l.id} className={`row ${l.id === layout.id ? 'on' : ''}`} onClick={() => cmd.setLayout(l.id)}>
+              <span className="row-dot" />
+              <span>{l.name}</span>
+              <span className="row-meta">{l.kind}</span>
+            </button>
+          ))}
+        </div>
+      </section>
+      <section>
+        <h3>Paper</h3>
+        <PageControls opts={layout.opts} />
+      </section>
+      <section>
+        <h3>Output</h3>
+        <button className="btn primary wide" onClick={() => window.print()}>
+          <Printer size={15} /> Print / save as PDF <Kbd>Ctrl P</Kbd>
+        </button>
+        <button className="btn wide" onClick={file.musicXml}>
+          <FileMusic size={15} /> Export MusicXML
+        </button>
+        <button className="btn wide" onClick={file.midi}>
+          <FileDown size={15} /> Export MIDI
+        </button>
+        <button className="btn wide" onClick={file.save}>
+          <Download size={15} /> Save project file <Kbd>Ctrl S</Kbd>
+        </button>
+        <button className="btn wide" onClick={() => void file.open()}>
+          <FolderOpen size={15} /> Open project file… <Kbd>Ctrl O</Kbd>
+        </button>
+        <p className="readout-note">PDF is vector and uses the exact paper size. In the print dialog choose “Save as PDF” and turn headers/footers off.</p>
+      </section>
+    </aside>
+  );
+}

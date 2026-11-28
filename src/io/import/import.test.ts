@@ -1,0 +1,268 @@
+// @vitest-environment jsdom
+import { describe, expect, it } from 'vitest';
+import { demoProject, harmonyExampleProject, twoPagePianoProject } from '../../model/factory';
+import { barMap, flowLength, playOrder } from '../../model/time';
+import { instrument } from '../../model/instruments';
+import { midiOf } from '../../model/pitch';
+import type { Flow, Project } from '../../model/types';
+import { toMidi } from '../midi';
+import { toMusicXml } from '../musicxml';
+import { clefAt, staffShift, toConcert, toWritten, writtenFifths } from '../../model/transpose';
+import { buildProject } from './build';
+import { importBytes } from './index';
+import { parseMscx } from './mscx';
+import { parseMusicXml } from './musicxml';
+import { tidy } from './perform';
+
+/** Music content of a flow, independent of ids. */
+function content(p: Project, f: Flow) {
+  return p.players.map((pl) =>
+    instrument(pl.instrumentId).staves.map((_, si) => {
+      const t = f.tracks[`${pl.id}:${si}`];
+      const at = new Map(t.events.map((e) => [e.id, e.pos]));
+      return {
+        events: t.events.map((e) => [e.pos, e.dur, e.pitches.map((x) => `${x.step}/${x.alter}/${x.octave}`).sort(), e.artics ?? [], e.lyric ?? '']),
+        dynamics: t.dynamics.map((d) => [d.pos, d.text]).sort(),
+        slurs: t.slurs.map((s) => [at.get(s.from), at.get(s.to)]).sort(),
+      };
+    }),
+  );
+}
+
+describe('MusicXML import', () => {
+  it.each([
+    ['demo', demoProject],
+    ['two-page piano', twoPagePianoProject],
+  ])('round-trips the %s project through export', (_, make) => {
+    const src = make();
+    const { project, notes } = buildProject(parseMusicXml(toMusicXml(src, src.flows[0])));
+    const [a, b] = [src.flows[0], project.flows[0]];
+    expect(notes).toEqual([]);
+    expect(project.title).toBe(src.title);
+    expect(project.composer).toBe(src.composer);
+    expect(project.players.map((p) => [p.name, p.instrumentId])).toEqual(src.players.map((p) => [p.name, p.instrumentId]));
+    expect([b.bars, b.meters, b.keys, b.tempos]).toEqual([a.bars, a.meters, a.keys, a.tempos]);
+    expect(content(project, b)).toEqual(content(src, a));
+  });
+
+  const wrap = (body: string, attrs = '<divisions>2</divisions><time><beats>3</beats><beat-type>4</beat-type></time>') =>
+    `<score-partwise><part-list><score-part id="P1"><part-name>Clarinet in B♭</part-name></score-part></part-list><part id="P1">
+     <measure number="0" implicit="yes"><attributes>${attrs}</attributes>${body}</measure>
+     <measure number="1"><note><rest measure="yes"/><duration>6</duration></note></measure></part></score-partwise>`;
+  const note = (step: string, oct: number, dur: number, extra = '') =>
+    `<note>${extra.includes('<chord/>') ? '<chord/>' : ''}<pitch><step>${step}</step><octave>${oct}</octave></pitch><duration>${dur}</duration>${extra.replace('<chord/>', '')}</note>`;
+
+  it('reads a short first measure as a pickup bar and scales divisions', () => {
+    const { project } = buildProject(parseMusicXml(wrap(note('G', 4, 2))));
+    const [ev] = Object.values(project.flows[0].tracks)[0].events;
+    expect([ev.pos, ev.dur, project.flows[0].pickup]).toEqual([0, 96, 96]);
+    expect(project.flows[0].meters).toEqual([{ bar: 0, num: 3, den: 4 }]);
+    expect(project.players[0].instrumentId).toBe('clarinet');
+  });
+
+  it('joins tied notes and builds chords', () => {
+    const body =
+      note('C', 4, 2, '<tie type="start"/>') + note('E', 4, 2, '<chord/><tie type="start"/>') +
+      note('C', 4, 2, '<tie type="stop"/>') + note('E', 4, 2, '<chord/><tie type="stop"/>') + note('D', 4, 2);
+    const { project } = buildProject(parseMusicXml(wrap(body)));
+    const evs = Object.values(project.flows[0].tracks)[0].events;
+    expect(evs.map((e) => [e.pos, e.dur, e.pitches.map(midiOf)])).toEqual([
+      [0, 192, [60, 64]],
+      [192, 96, [62]],
+    ]);
+  });
+
+  it('converts transposing parts to concert pitch', () => {
+    const attrs = '<divisions>1</divisions><key><fifths>2</fifths></key><time><beats>3</beats><beat-type>4</beat-type></time><transpose><diatonic>-1</diatonic><chromatic>-2</chromatic></transpose>';
+    const { project } = buildProject(parseMusicXml(wrap(note('D', 4, 3), attrs)));
+    const [ev] = Object.values(project.flows[0].tracks)[0].events;
+    expect(ev.pitches).toEqual([{ step: 0, alter: 0, octave: 4 }]);
+    expect(project.flows[0].keys).toEqual([{ bar: 0, fifths: 0 }]);
+  });
+
+  it('keeps voices apart', () => {
+    const body = note('G', 4, 2, '<voice>1</voice>') + note('A', 4, 2, '<voice>1</voice>') + note('B', 4, 2, '<voice>1</voice>') +
+      '<backup><duration>6</duration></backup>' + note('C', 4, 6, '<voice>2</voice>');
+    const { project, notes } = buildProject(parseMusicXml(wrap(body)));
+    const evs = Object.values(project.flows[0].tracks)[0].events;
+    expect(evs.map((e) => [e.voice ?? 0, e.pos, e.dur, e.pitches.map(midiOf)])).toEqual([
+      [0, 0, 96, [67]],
+      [1, 0, 288, [60]],
+      [0, 96, 96, [69]],
+      [0, 192, 96, [71]],
+    ]);
+    expect(notes).toEqual([]);
+  });
+
+  it('reads triplets and grace notes', () => {
+    const tm = '<time-modification><actual-notes>3</actual-notes><normal-notes>2</normal-notes></time-modification>';
+    const attrs = '<divisions>6</divisions><time><beats>2</beats><beat-type>4</beat-type></time>';
+    const body =
+      note('C', 5, 2, tm + '<notations><tuplet type="start"/></notations>') + note('D', 5, 2, tm) + note('E', 5, 2, tm + '<notations><tuplet type="stop"/></notations>') +
+      '<note><grace slash="yes"/><pitch><step>A</step><octave>5</octave></pitch><type>eighth</type></note>' + note('G', 5, 6);
+    const { project, notes } = buildProject(parseMusicXml(wrap(body, attrs).replace('<duration>6</duration></note></measure></part>', '<duration>12</duration></note></measure></part>')));
+    const t = Object.values(project.flows[0].tracks)[0];
+    expect(notes).toEqual([]);
+    expect(t.tuplets?.map((x) => [x.pos, x.span, x.voice, x.actual, x.normal])).toEqual([[0, 96, 0, 3, 2]]);
+    expect(t.events.map((e) => [e.pos, e.dur, e.pitches.map(midiOf), e.graces?.map((g) => g.map(midiOf))])).toEqual([
+      [0, 32, [72], undefined],
+      [32, 32, [74], undefined],
+      [64, 32, [76], undefined],
+      [96, 96, [79], [[81]]],
+    ]);
+  });
+
+  it('round-trips voices, triplets and grace notes through export', () => {
+    const src = demoProject();
+    const f = src.flows[0];
+    const t = f.tracks[`${src.players[0].id}:0`];
+    t.events = [
+      { id: 'a', pos: 0, dur: 32, pitches: [{ step: 0, alter: 0, octave: 5 }] },
+      { id: 'b', pos: 32, dur: 64, pitches: [{ step: 1, alter: 0, octave: 5 }] },
+      { id: 'c', pos: 96, dur: 96, pitches: [{ step: 2, alter: 0, octave: 5 }], graces: [[{ step: 3, alter: 1, octave: 5 }]] },
+      { id: 'd', pos: 0, dur: 384, pitches: [{ step: 0, alter: 0, octave: 4 }], voice: 1 },
+    ];
+    t.tuplets = [{ id: 't', pos: 0, span: 96, voice: 0, actual: 3, normal: 2 }];
+    t.slurs = [];
+    t.dynamics = [];
+    const { project, notes } = buildProject(parseMusicXml(toMusicXml(src, f)));
+    const back = project.flows[0].tracks[`${project.players[0].id}:0`];
+    const shape = (x: typeof t) => x.events.map((e) => [e.voice ?? 0, e.pos, e.dur, e.pitches.map(midiOf), e.graces?.map((g) => g.map(midiOf))]).sort();
+    expect(notes).toEqual([]);
+    expect(shape(back)).toEqual(shape(t));
+    expect(back.tuplets?.map((x) => [x.pos, x.span, x.voice])).toEqual([[0, 96, 0]]);
+  });
+
+  it('rejects files that are not scores', async () => {
+    await expect(importBytes('x.xml', new TextEncoder().encode('<html/>').buffer as ArrayBuffer)).rejects.toThrow(/Unsupported/);
+  });
+});
+
+describe('MuseScore import', () => {
+  const mscx = `<museScore version="4.20"><Score>
+    <metaTag name="workTitle">Etude</metaTag><metaTag name="composer">Anon</metaTag>
+    <Part><Staff id="1"/><Staff id="2"><defaultClef>F</defaultClef></Staff><trackName>Piano</trackName>
+      <Instrument id="piano"><longName>Piano</longName><shortName>Pno.</shortName><clef staff="2">F</clef></Instrument></Part>
+    <Staff id="1"><Measure><voice>
+        <KeySig><concertKey>-1</concertKey></KeySig><TimeSig><sigN>3</sigN><sigD>4</sigD></TimeSig>
+        <Tempo><tempo>1.1</tempo><text>Lento</text></Tempo><Dynamic><subtype>mp</subtype></Dynamic>
+        <Chord><dots>1</dots><durationType>quarter</durationType><Note><Spanner type="Tie"><Tie/><next/></Spanner><pitch>70</pitch><tpc>12</tpc></Note></Chord>
+        <Chord><durationType>eighth</durationType><Note><Spanner type="Tie"><prev/></Spanner><pitch>70</pitch><tpc>12</tpc></Note></Chord>
+        <Rest><durationType>quarter</durationType></Rest>
+      </voice></Measure>
+      <Measure><voice><Rest><durationType>measure</durationType><duration>3/4</duration></Rest></voice></Measure></Staff>
+    <Staff id="2"><Measure><voice>
+        <Chord><durationType>half</durationType><Note><pitch>41</pitch><tpc>13</tpc></Note><Note><pitch>48</pitch><tpc>14</tpc></Note></Chord>
+        <Chord><durationType>quarter</durationType><Articulation><subtype>articStaccatoAbove</subtype></Articulation><Note><pitch>54</pitch><tpc>20</tpc></Note></Chord>
+      </voice></Measure>
+      <Measure><voice><location><fractions>1/2</fractions></location><Chord><durationType>quarter</durationType><Note><pitch>41</pitch><tpc>13</tpc></Note></Chord></voice></Measure></Staff>
+  </Score></museScore>`;
+
+  it('reads notes, ties, keys, tempo and dynamics', () => {
+    const { project, notes } = buildProject(parseMscx(mscx));
+    const f = project.flows[0];
+    const [pl] = project.players;
+    expect(notes).toEqual([]);
+    expect([project.title, project.composer, pl.name, pl.instrumentId]).toEqual(['Etude', 'Anon', 'Piano', 'piano']);
+    expect([f.bars, f.meters, f.keys, f.tempos]).toEqual([2, [{ bar: 0, num: 3, den: 4 }], [{ bar: 0, fifths: -1 }], [{ bar: 0, bpm: 66, text: 'Lento' }]]);
+    const rh = f.tracks[`${pl.id}:0`];
+    const lh = f.tracks[`${pl.id}:1`];
+    expect(rh.events.map((e) => [e.pos, e.dur, e.pitches])).toEqual([[0, 192, [{ step: 6, alter: -1, octave: 4 }]]]);
+    expect(rh.dynamics.map((d) => [d.pos, d.text])).toEqual([[0, 'mp']]);
+    expect(lh.events.map((e) => [e.pos, e.dur, e.pitches.map(midiOf), e.artics])).toEqual([
+      [0, 192, [41, 48], undefined],
+      [192, 96, [54], ['staccato']],
+      [480, 96, [41], undefined],
+    ]);
+    expect(lh.events[1].pitches[0]).toEqual({ step: 3, alter: 1, octave: 3 });
+  });
+});
+
+describe('MIDI import', () => {
+  it('round-trips exported notes, meter and tempo', async () => {
+    const src = twoPagePianoProject();
+    const bytes = toMidi(src, src.flows[0]);
+    const { project } = await importBytes('still.mid', bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength) as ArrayBuffer);
+    const [a, b] = [src.flows[0], project.flows[0]];
+    const flat = (f: Flow) => Object.values(f.tracks).map((t) => t.events.map((e) => [e.pos, e.dur, e.pitches.map(midiOf).sort()]));
+    expect(project.players.map((p) => p.instrumentId)).toEqual(['piano']);
+    expect([b.bars, b.meters, b.tempos.map((t) => [t.bar, t.bpm])]).toEqual([a.bars, a.meters, a.tempos.map((t) => [t.bar, t.bpm])]);
+    expect(flat(b).filter((t) => t.length)).toEqual(flat(a).filter((t) => t.length));
+  });
+
+  it('turns loose playing into clean values', () => {
+    // a rolled C major chord a hair early, then two slightly detached quarter notes
+    const played = [
+      { midi: 60, start: -4, end: 90 }, { midi: 64, start: 2, end: 88 }, { midi: 67, start: 7, end: 91 },
+      { midi: 72, start: 99, end: 170 }, { midi: 74, start: 190, end: 290 },
+    ];
+    expect(tidy(played, 24)).toEqual([
+      { pos: 0, dur: 96, midis: [60, 64, 67] },
+      { pos: 96, dur: 96, midis: [72] },
+      { pos: 192, dur: 96, midis: [74] },
+    ]);
+  });
+});
+
+describe('transposition and clefs', () => {
+  const bflat = { chromatic: -2, diatonic: -1 };
+  const C4 = { step: 0, alter: 0, octave: 4 };
+
+  it('writes a B♭ instrument a tone higher, in a key two sharps up', () => {
+    expect(toWritten(C4, bflat, 0)).toEqual({ step: 1, alter: 0, octave: 4 });
+    expect(toWritten({ step: 6, alter: -1, octave: 3 }, bflat, -2)).toEqual({ step: 0, alter: 0, octave: 4 });
+    expect(writtenFifths(0, bflat)).toBe(2);
+    expect(writtenFifths(-2, bflat)).toBe(0);
+    expect(toConcert(toWritten({ step: 3, alter: 1, octave: 5 }, bflat, 3), bflat, 3)).toEqual({ step: 3, alter: 1, octave: 5 });
+  });
+
+  it('wraps an extreme key enharmonically and keeps the sound', () => {
+    // concert B major on a B♭ instrument: C♯ major is read as D♭ major
+    expect(writtenFifths(6, bflat)).toBe(-4);
+    const w = toWritten({ step: 3, alter: 1, octave: 4 }, bflat, 6);
+    expect(midiOf(w)).toBe(68);
+    expect(w.alter).toBe(-1);
+  });
+
+  it('applies octave transposition in concert scores only for octave instruments', () => {
+    expect(staffShift(instrument('contrabass'), 'bass', false)).toEqual({ chromatic: -12, diatonic: -7 });
+    expect(staffShift(instrument('clarinet'), 'treble', false)).toBeNull();
+    expect(staffShift(instrument('clarinet'), 'treble', true)).toEqual(bflat);
+    expect(staffShift(instrument('tenor'), 'treble8vb', false)).toEqual({ chromatic: -12, diatonic: -7 });
+  });
+
+  it('round-trips clef changes and octave clefs through MusicXML', () => {
+    const src = demoProject();
+    const f = src.flows[0];
+    f.tracks[`${src.players[0].id}:0`].clefs = [{ bar: 2, clef: 'alto' }, { bar: 5, clef: 'treble8vb' }];
+    const { project } = buildProject(parseMusicXml(toMusicXml(src, f)));
+    expect(project.flows[0].tracks[`${project.players[0].id}:0`].clefs).toEqual([{ bar: 2, clef: 'alto' }, { bar: 5, clef: 'treble8vb' }]);
+    expect(clefAt(project.flows[0].tracks[`${project.players[0].id}:0`], 3, 'treble')).toBe('alto');
+  });
+});
+
+describe('pickup bars and repeats', () => {
+  it('round-trips a pickup and repeat barlines through MusicXML', () => {
+    const src = harmonyExampleProject();
+    const f = src.flows[0];
+    const { project } = buildProject(parseMusicXml(toMusicXml(src, f)));
+    const g = project.flows[0];
+    expect([g.pickup, g.bars, g.repeats]).toEqual([f.pickup, f.bars, f.repeats]);
+    expect(Object.values(g.tracks).map((t) => t.events.map((e) => [e.pos, e.dur]))).toEqual(Object.values(f.tracks).map((t) => t.events.map((e) => [e.pos, e.dur])));
+  });
+
+  it('numbers bars after the pickup and plays repeats twice', () => {
+    const f = harmonyExampleProject().flows[0];
+    const bars = barMap(f);
+    expect(bars.slice(0, 3).map((b) => [b.number, b.start, b.len, b.lead])).toEqual([
+      [0, 0, 144, 240],
+      [1, 144, 384, 0],
+      [2, 528, 384, 0],
+    ]);
+    const end = flowLength(bars);
+    expect(playOrder(f, bars)).toEqual([
+      { from: 0, to: end },
+      { from: 144, to: end },
+    ]);
+  });
+});

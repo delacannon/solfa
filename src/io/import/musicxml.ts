@@ -1,0 +1,276 @@
+import { STEP_NAMES, diatonic, fromDiatonic, midiOf } from '../../model/pitch';
+import { TPQ, type Artic, type Pitch } from '../../model/types';
+import { barStarts, bump, type RawNote, type RawPart, type RawScore, type RawTuplet } from './build';
+import { clefOf, dig, kid, kids, num, parseXml, spell, str } from './xml';
+
+const ARTICS: Record<string, Artic> = { staccato: 'staccato', staccatissimo: 'staccato', accent: 'accent', tenuto: 'tenuto', 'strong-accent': 'marcato' };
+const DYNAMIC = /^(p{1,4}|f{1,4}|m[pf]|sfz?|fz|fp|rfz?|sffz?|n)$/;
+
+interface Transpose {
+  diatonic?: number;
+  chromatic: number;
+  octave: number;
+}
+
+/** Written pitch → concert pitch. */
+function concert(p: Pitch, t: Transpose | null, flats: boolean): Pitch {
+  if (!t || (!t.chromatic && !t.octave)) return p;
+  const midi = midiOf(p) + t.chromatic + 12 * t.octave;
+  if (t.diatonic === undefined) return spell(midi, flats);
+  const base = fromDiatonic(diatonic(p) + t.diatonic + 7 * t.octave, 0);
+  const alter = midi - midiOf(base);
+  return Math.abs(alter) <= 2 ? { ...base, alter } : spell(midi, flats);
+}
+
+/** Key signature of a transposed part → concert key. */
+function concertFifths(fifths: number, t: Transpose | null): number {
+  if (!t) return fifths;
+  const shift = ((((t.chromatic * 7) % 12) + 18) % 12) - 6;
+  const f = fifths + shift;
+  return f > 7 ? f - 12 : f < -7 ? f + 12 : f;
+}
+
+/** MusicXML (score-partwise) → format-neutral score. */
+export function parseMusicXml(src: string): RawScore {
+  const root = parseXml(src);
+  if (root.tagName === 'score-timewise') throw new Error('Timewise MusicXML is not supported — re-export as partwise');
+  if (root.tagName !== 'score-partwise') throw new Error('That file is not a MusicXML score');
+
+  const partEls = kids(root, 'part');
+  if (!partEls.length) throw new Error('No parts found in that score');
+  const names = new Map(kids(kid(root, 'part-list') ?? root, 'score-part').map((sp) => [sp.getAttribute('id') ?? '', sp]));
+
+  const score: RawScore = {
+    title: str(root, 'work', 'work-title') || str(root, 'movement-title') || creditTitle(root),
+    flowTitle: str(root, 'work', 'work-title') ? str(root, 'movement-title') : '',
+    composer: kids(kid(root, 'identification') ?? root, 'creator').find((c) => c.getAttribute('type') === 'composer')?.textContent?.trim() ?? '',
+    bars: Math.max(...partEls.map((p) => kids(p, 'measure').length)),
+    meters: [],
+    keys: [],
+    tempos: [],
+    parts: [],
+    skipped: {},
+  };
+
+  // meters come first: every position depends on the bar grid
+  kids(partEls[0], 'measure').forEach((m, bar) => {
+    for (const a of kids(m, 'attributes')) {
+      const t = kid(a, 'time');
+      const n = num(t, 'beats');
+      const d = num(t, 'beat-type');
+      if (n && d && [1, 2, 4, 8, 16, 32].includes(d)) score.meters.push({ bar, num: n, den: d });
+    }
+  });
+  // a short first measure is a pickup bar
+  const m0 = kids(partEls[0], 'measure')[0];
+  const full0 = barStarts(score.meters, 1).len[0];
+  const len0 = m0 ? (measureLength(m0) * TPQ) / (num(dig(m0, 'attributes'), 'divisions') ?? 1) : 0;
+  if (len0 > 0 && len0 < full0 - 1) score.pickup = len0;
+  score.repeats = [];
+  kids(partEls[0], 'measure').forEach((m, bar) => {
+    for (const bl of kids(m, 'barline')) {
+      const dir = kid(bl, 'repeat')?.getAttribute('direction');
+      if (dir === 'forward') score.repeats!.push({ bar, start: true });
+      if (dir === 'backward') score.repeats!.push({ bar, end: true });
+    }
+  });
+  const grid = barStarts(score.meters, score.bars, score.pickup);
+
+  partEls.forEach((partEl, pi) => {
+    const sp = names.get(partEl.getAttribute('id') ?? '');
+    const part: RawPart = { name: clean(str(sp, 'part-name')), abbr: clean(str(sp, 'part-abbreviation')), clefs: [], notes: [], dynamics: [], slurs: [], tuplets: [], clefChanges: [] };
+    const measures = kids(partEl, 'measure');
+    let div = 1;
+    let transpose: Transpose | null = null;
+    let flats = false;
+    let staves = 1;
+    const open = new Map<string, RawNote>();
+    const openTuplet = new Map<string, RawTuplet>();
+    const graces = new Map<string, Pitch[][]>();
+    let last: RawNote | undefined;
+
+    measures.forEach((m, bar) => {
+      const ticks = (el: Element) => ((num(el, 'duration') ?? 0) * TPQ) / div;
+      const base = grid.start[bar];
+      let cur = 0;
+      let onset = 0;
+      openTuplet.clear();
+
+      for (const el of m.children) {
+        switch (el.tagName) {
+          case 'attributes': {
+            div = num(el, 'divisions') ?? div;
+            const tr = kid(el, 'transpose');
+            if (tr) transpose = { diatonic: num(tr, 'diatonic'), chromatic: num(tr, 'chromatic') ?? 0, octave: num(tr, 'octave-change') ?? 0 };
+            const fifths = num(el, 'key', 'fifths');
+            if (fifths !== undefined) {
+              const f = concertFifths(fifths, transpose);
+              flats = f < 0;
+              if (pi === 0) score.keys.push({ bar, fifths: f });
+            }
+            for (const c of kids(el, 'clef')) {
+              const staff = Number(c.getAttribute('number') ?? 1) - 1;
+              const clef = clefOf(str(c, 'sign'), num(c, 'line'), num(c, 'clef-octave-change'));
+              if (part.clefs[staff] === undefined) part.clefs[staff] = clef;
+              // a change mid-bar takes effect at the next barline
+              else part.clefChanges!.push({ staff, bar: cur > 0 ? bar + 1 : bar, clef });
+            }
+            staves = Math.max(staves, num(el, 'staves') ?? 1);
+            break;
+          }
+          case 'backup':
+            cur -= ticks(el);
+            break;
+          case 'forward':
+            cur += ticks(el);
+            break;
+          case 'sound':
+            addTempo(score, bar, num2(el.getAttribute('tempo')), '');
+            break;
+          case 'direction': {
+            const types = kids(el, 'direction-type');
+            const staff = (num(el, 'staff') ?? 1) - 1;
+            for (const t of types)
+              for (const d of kid(t, 'dynamics')?.children ?? [])
+                if (DYNAMIC.test(d.tagName)) part.dynamics.push({ staff, pos: base + cur, text: d.tagName });
+            const metro = types.map((t) => kid(t, 'metronome')).find(Boolean);
+            const bpm = num2(kid(el, 'sound')?.getAttribute('tempo')) ?? metronomeBpm(metro);
+            const words = types.map((t) => str(t, 'words')).filter(Boolean).join(' ');
+            if (bpm) addTempo(score, bar, bpm, words);
+            break;
+          }
+          case 'note': {
+            const staff = (num(el, 'staff') ?? 1) - 1;
+            const voice = str(el, 'voice') || '1';
+            const lane = `${staff}:${voice}`;
+            const pe = kid(el, 'pitch');
+            const read = (): Pitch => {
+              const p = concert(
+                { step: Math.max(0, STEP_NAMES.indexOf(str(pe, 'step') as (typeof STEP_NAMES)[number])), alter: Math.round(num(pe, 'alter') ?? 0), octave: num(pe, 'octave') ?? 4 },
+                transpose,
+                flats,
+              );
+              return { ...p, alter: Math.max(-2, Math.min(2, p.alter)) };
+            };
+            if (kid(el, 'grace')) {
+              // grace notes wait for the note they lean on
+              if (!pe || kid(el, 'cue')) break;
+              const list = graces.get(lane) ?? [];
+              if (kid(el, 'chord') && list.length) list[list.length - 1].push(read());
+              else list.push([read()]);
+              graces.set(lane, list);
+              break;
+            }
+            const dur = ticks(el);
+            const chord = !!kid(el, 'chord');
+            if (!chord) {
+              onset = cur;
+              cur += dur;
+            }
+            const nota = kids(el, 'notations');
+            if (!chord) {
+              const tm = kid(el, 'time-modification');
+              if (!tm) openTuplet.delete(lane);
+              else {
+                let reg = openTuplet.get(lane);
+                if (!reg) {
+                  reg = { staff, voice, pos: base + onset, span: 0, actual: num(tm, 'actual-notes') ?? 3, normal: num(tm, 'normal-notes') ?? 2 };
+                  openTuplet.set(lane, reg);
+                  part.tuplets!.push(reg);
+                }
+                reg.span = base + onset + dur - reg.pos;
+                if (nota.some((n) => kids(n, 'tuplet').some((t) => t.getAttribute('type') === 'stop'))) openTuplet.delete(lane);
+              }
+            }
+            if (kid(el, 'cue') || el.getAttribute('print-object') === 'no') break;
+            if (!pe) {
+              if (kid(el, 'unpitched')) bump(score.skipped, 'unpitched');
+              if (!chord) last = undefined;
+              break;
+            }
+            const pitch = read();
+            const tied =
+              kids(el, 'tie').some((t) => t.getAttribute('type') === 'stop') ||
+              nota.some((n) => kids(n, 'tied').some((t) => t.getAttribute('type') === 'stop'));
+            if (chord && last) {
+              last.pitches.push(pitch);
+              last.tied &&= tied;
+              break;
+            }
+            const note: RawNote = { staff, voice, pos: base + onset, dur, pitches: [pitch], tied };
+            const lean = graces.get(lane);
+            if (lean?.length) note.graces = lean;
+            graces.delete(lane);
+            const artics: Artic[] = [];
+            for (const n of nota) {
+              for (const a of kid(n, 'articulations')?.children ?? []) if (ARTICS[a.tagName]) artics.push(ARTICS[a.tagName]);
+              if (kid(n, 'fermata')) artics.push('fermata');
+              for (const s of kids(n, 'slur')) {
+                const id = s.getAttribute('number') ?? '1';
+                const from = open.get(id);
+                if (s.getAttribute('type') === 'start') open.set(id, note);
+                else if (s.getAttribute('type') === 'stop' && from) {
+                  part.slurs.push([from, note]);
+                  open.delete(id);
+                }
+              }
+            }
+            if (artics.length) note.artics = artics;
+            const lyric = str(kid(el, 'lyric'), 'text');
+            if (lyric) note.lyric = lyric;
+            part.notes.push(note);
+            last = note;
+            break;
+          }
+        }
+      }
+    });
+    for (let s = 0; s < Math.max(staves, part.clefs.length); s++) part.clefs[s] ??= 'treble';
+    score.parts.push(part);
+  });
+  return score;
+}
+
+const clean = (s: string) => s.replace(/\s+/g, ' ').trim();
+const num2 = (s: string | null | undefined) => {
+  const n = s ? Number(s) : NaN;
+  return Number.isFinite(n) && n > 0 ? n : undefined;
+};
+
+function creditTitle(root: Element): string {
+  const credits = kids(root, 'credit');
+  const hit = credits.find((c) => str(c, 'credit-type') === 'title') ?? credits[0];
+  return clean(str(hit, 'credit-words'));
+}
+
+const BEAT: Record<string, number> = { whole: 4, half: 2, quarter: 1, eighth: 0.5, '16th': 0.25 };
+/** Metronome mark → quarter notes per minute. */
+function metronomeBpm(m: Element | undefined): number | undefined {
+  const per = num2(str(m, 'per-minute').replace(/[^\d.]/g, ''));
+  if (!m || !per) return undefined;
+  const unit = (BEAT[str(m, 'beat-unit')] ?? 1) * (kid(m, 'beat-unit-dot') ? 1.5 : 1);
+  return per * unit;
+}
+
+function addTempo(score: RawScore, bar: number, bpm: number | undefined, text: string) {
+  if (!bpm) return;
+  const hit = score.tempos.find((t) => t.bar === bar);
+  if (hit) {
+    if (text && !hit.text) hit.text = text;
+    return;
+  }
+  score.tempos.push(text ? { bar, bpm, text } : { bar, bpm });
+}
+
+/** Furthest point the cursor reaches in a measure, in divisions. */
+function measureLength(m: Element): number {
+  let cur = 0;
+  let max = 0;
+  for (const el of m.children) {
+    const d = num(el, 'duration') ?? 0;
+    if (el.tagName === 'backup') cur -= d;
+    else if (el.tagName === 'forward' || (el.tagName === 'note' && !kid(el, 'chord') && !kid(el, 'grace'))) cur += d;
+    max = Math.max(max, cur);
+  }
+  return max;
+}

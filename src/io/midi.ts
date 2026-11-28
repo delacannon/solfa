@@ -1,0 +1,62 @@
+import { instrument } from '../model/instruments';
+import { midiOf } from '../model/pitch';
+import { barMap } from '../model/time';
+import type { Flow, Project, Sound } from '../model/types';
+
+const PROGRAM: Record<Sound, number> = { piano: 0, strings: 48, wind: 73, brass: 60, pluck: 24, voice: 52, mallet: 12 };
+
+const varlen = (n: number) => {
+  const out = [n & 0x7f];
+  while ((n >>= 7)) out.unshift((n & 0x7f) | 0x80);
+  return out;
+};
+const u32 = (n: number) => [(n >>> 24) & 255, (n >>> 16) & 255, (n >>> 8) & 255, n & 255];
+const str = (s: string) => [...s].map((c) => c.charCodeAt(0) & 0x7f);
+
+function chunk(events: { t: number; d: number[] }[]): number[] {
+  events.sort((a, b) => a.t - b.t);
+  const body: number[] = [];
+  let last = 0;
+  for (const e of events) {
+    body.push(...varlen(Math.round(e.t - last)), ...e.d);
+    last = e.t;
+  }
+  body.push(0, 0xff, 0x2f, 0);
+  return [...str('MTrk'), ...u32(body.length), ...body];
+}
+
+/** Standard MIDI File, type 1, one track per staff. */
+export function toMidi(project: Project, flow: Flow): Uint8Array {
+  const bars = barMap(flow);
+  const meta: { t: number; d: number[] }[] = [];
+  for (const b of bars) {
+    if (b.meterChange) meta.push({ t: b.start, d: [0xff, 0x58, 4, b.meter.num, Math.log2(b.meter.den), 24, 8] });
+    const tempo = flow.tempos.find((t) => t.bar === b.index);
+    if (tempo) {
+      const us = Math.round(60_000_000 / tempo.bpm);
+      meta.push({ t: b.start, d: [0xff, 0x51, 3, (us >> 16) & 255, (us >> 8) & 255, us & 255] });
+    }
+  }
+  const tracks = [chunk(meta)];
+  const channels = [0, 1, 2, 3, 4, 5, 6, 7, 8, 10, 11, 12, 13, 14, 15];
+  project.players.forEach((pl, pi) => {
+    const ins = instrument(pl.instrumentId);
+    const channel = channels[pi % channels.length];
+    ins.staves.forEach((_, si) => {
+      const tr = flow.tracks[`${pl.id}:${si}`];
+      const name = str(pl.name);
+      const ev: { t: number; d: number[] }[] = [
+        { t: 0, d: [0xff, 0x03, name.length, ...name] },
+        { t: 0, d: [0xc0 | channel, PROGRAM[ins.sound]] },
+      ];
+      for (const e of tr?.events ?? [])
+        for (const p of e.pitches) {
+          const m = Math.max(0, Math.min(127, midiOf(p)));
+          ev.push({ t: e.pos, d: [0x90 | channel, m, 84] });
+          ev.push({ t: e.pos + e.dur - 1, d: [0x80 | channel, m, 0] });
+        }
+      tracks.push(chunk(ev));
+    });
+  });
+  return new Uint8Array([...str('MThd'), ...u32(6), 0, 1, 0, tracks.length, 0, 96, ...tracks.flat()]);
+}

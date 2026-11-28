@@ -1,0 +1,81 @@
+import { activeLayout, cmd, useStore, type PopKind } from '../store';
+import type { Artic, Mode } from '../model/types';
+import { file } from './actions';
+import { DURS } from './bits';
+
+export interface Command {
+  id: string;
+  title: string;
+  group: string;
+  keys?: string;
+  run: () => void;
+}
+
+const MODES: Mode[] = ['setup', 'write', 'engrave', 'play', 'print'];
+const POPS: [PopKind, string, string][] = [
+  ['dynamics', 'Add dynamic…', 'Shift D'],
+  ['meter', 'Change time signature…', 'Shift M'],
+  ['key', 'Change key signature…', 'Shift K'],
+  ['tempo', 'Change tempo…', 'Shift T'],
+  ['bars', 'Add or remove bars…', 'Shift B'],
+  ['lyrics', 'Add lyric…', 'Shift L'],
+];
+const ARTICS: [Artic, string][] = [
+  ['staccato', ']'],
+  ['accent', '['],
+  ['tenuto', "'"],
+  ['marcato', '\\'],
+  ['fermata', ''],
+];
+const cap = (s: string) => s[0].toUpperCase() + s.slice(1);
+const write = (fn: () => void) => () => {
+  if (useStore.getState().mode !== 'write') cmd.setMode('write');
+  fn();
+};
+
+export function commands(): Command[] {
+  const s = useStore.getState();
+  return [
+    ...MODES.map((m, i) => ({ id: `mode.${m}`, title: `Go to ${cap(m)} mode`, group: 'Modes', keys: `Ctrl ${i + 1}`, run: () => cmd.setMode(m) })),
+    { id: 'input', title: s.caret ? 'Stop note input' : 'Start note input', group: 'Write', keys: 'Shift N', run: write(cmd.toggleInput) },
+    ...DURS.map((d) => ({ id: `dur.${d.base}`, title: `${d.name} note`, group: 'Write', keys: d.key, run: write(() => cmd.setDur(d.base)) })),
+    { id: 'dot', title: 'Toggle rhythm dot', group: 'Write', keys: '.', run: write(cmd.toggleDot) },
+    { id: 'chord', title: 'Toggle chord mode', group: 'Write', keys: 'Q', run: write(cmd.toggleChord) },
+    { id: 'tie', title: 'Tie', group: 'Write', keys: 'T', run: write(cmd.tie) },
+    { id: 'slur', title: 'Slur selected notes', group: 'Write', keys: 'S', run: write(cmd.slur) },
+    ...ARTICS.map(([a, k]) => ({ id: `artic.${a}`, title: `Toggle ${a}`, group: 'Write', keys: k || undefined, run: write(() => cmd.toggleArtic(a)) })),
+    ...POPS.map(([k, title, keys]) => ({ id: `pop.${k}`, title, group: 'Notations', keys, run: write(() => cmd.openPopover(k)) })),
+    { id: 'break', title: 'Toggle system break at selection', group: 'Engrave', keys: 'Shift S', run: cmd.toggleBreak },
+    { id: 'play', title: s.playing ? 'Stop playback' : 'Play from selection', group: 'Playback', keys: 'Space', run: () => cmd.togglePlay() },
+    { id: 'play.start', title: 'Play from the beginning', group: 'Playback', keys: 'Shift Space', run: () => cmd.togglePlay(true) },
+    { id: 'undo', title: 'Undo', group: 'Edit', keys: 'Ctrl Z', run: cmd.undo },
+    { id: 'redo', title: 'Redo', group: 'Edit', keys: 'Ctrl Shift Z', run: cmd.redo },
+    { id: 'selall', title: 'Select all notes in flow', group: 'Edit', keys: 'Ctrl A', run: cmd.selectAll },
+    { id: 'view.spread', title: s.spread ? 'Show single pages' : 'Show pages side by side (spread)', group: 'View', run: cmd.toggleSpread },
+    { id: 'zoom.in', title: 'Zoom in', group: 'View', keys: 'Ctrl =', run: () => cmd.setZoom(useStore.getState().zoom * 1.15) },
+    { id: 'zoom.out', title: 'Zoom out', group: 'View', keys: 'Ctrl -', run: () => cmd.setZoom(useStore.getState().zoom / 1.15) },
+    { id: 'zoom.reset', title: 'Zoom to 100 %', group: 'View', keys: 'Ctrl 0', run: () => cmd.setZoom(1) },
+    ...s.project.layouts.map((l) => ({ id: `layout.${l.id}`, title: `Show layout: ${l.name}`, group: 'Layouts', run: () => cmd.setLayout(l.id) })),
+    ...s.project.flows.map((f, i) => ({ id: `flow.${f.id}`, title: `Go to flow: ${f.title || `Flow ${i + 1}`}`, group: 'Flows', run: () => cmd.setFlow(f.id) })),
+    { id: 'write.triplet', title: 'Triplet at the caret', group: 'Write', keys: ';', run: write(() => cmd.triplet()) },
+    { id: 'write.grace', title: 'Grace notes on / off', group: 'Write', keys: '/', run: write(() => cmd.toggleGrace()) },
+    ...[0, 1, 2, 3].map((v) => ({ id: `write.voice${v}`, title: `Voice ${v + 1} — write into it, or move the selection there`, group: 'Write', run: write(() => cmd.setVoice(v)) })),
+    ...(['treble', 'bass', 'alto', 'tenor', 'treble8vb'] as const).map((c) => ({ id: `write.clef.${c}`, title: `Clef from this bar: ${c === 'treble8vb' ? 'treble, octave lower' : c}`, group: 'Notations', run: write(() => cmd.setClef(c)) })),
+    { id: 'write.repeat.start', title: 'Repeat barline: start at this bar (on / off)', group: 'Notations', run: write(() => cmd.toggleRepeat('start')) },
+    { id: 'write.repeat.end', title: 'Repeat barline: end after this bar (on / off)', group: 'Notations', run: write(() => cmd.toggleRepeat('end')) },
+    { id: 'view.transposed', title: 'Concert pitch / transposed pitch (this layout)', group: 'View', run: () => cmd.setOpt({ transposed: !activeLayout().opts.transposed }) },
+    { id: 'midi.connect', title: 'Connect MIDI keyboard', group: 'Write', run: () => void cmd.connectMidi() },
+    { id: 'midi.record', title: 'Record from MIDI keyboard (live playing → notation)', group: 'Write', keys: 'Shift R', run: () => void cmd.toggleRecord() },
+    { id: 'file.new', title: 'New blank project', group: 'File', run: () => cmd.newProject('blank') },
+    { id: 'file.quiet', title: 'New from template: Quiet piano (sparse, slow, minimalist)', group: 'File', run: () => cmd.newProject('quiet') },
+    { id: 'file.harmony', title: 'New from example: chord progression with analysis (secondary ii–V, piano, 9 bars)', group: 'File', run: () => cmd.newProject('harmony') },
+    { id: 'file.lullaby', title: 'New from example: lullaby chord study (3/4, slash chords, broken-chord left hand, 18 bars)', group: 'File', run: () => cmd.newProject('lullaby') },
+    { id: 'file.twopage', title: 'New from template: Two-page piano piece (slow, cinematic, 40 bars)', group: 'File', run: () => cmd.newProject('twopage') },
+    { id: 'file.demo', title: 'Load the demo project', group: 'File', run: () => cmd.newProject('demo') },
+    { id: 'file.open', title: 'Open / import file… (Solfa, MusicXML, MuseScore, MIDI)', group: 'File', keys: 'Ctrl O', run: () => void file.open() },
+    { id: 'file.save', title: 'Save project file', group: 'File', keys: 'Ctrl S', run: file.save },
+    { id: 'file.xml', title: 'Export MusicXML', group: 'File', run: file.musicXml },
+    { id: 'file.midi', title: 'Export MIDI', group: 'File', run: file.midi },
+    { id: 'file.print', title: 'Print / save as PDF', group: 'File', keys: 'Ctrl P', run: file.print },
+  ];
+}
