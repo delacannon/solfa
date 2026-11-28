@@ -1,6 +1,27 @@
 {
   "name": "solfa",
   "version": "0.1.0",
+  "description": "Free, open-source music notation editor in the browser",
+  "homepage": "https://delacannon.github.io/solfa/",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/delacannon/solfa.git"
+  },
+  "bugs": {
+    "url": "https://github.com/delacannon/solfa/issues"
+  },
+  "author": "Àlvar Amat",
+  "keywords": [
+    "music-notation",
+    "score-editor",
+    "sheet-music",
+    "musicxml",
+    "midi",
+    "musescore",
+    "engraving",
+    "vexflow",
+    "react"
+  ],
   "private": true,
   "license": "MIT",
   "type": "module",

@@ -1,5 +1,9 @@
 # Solfa
 
+**Live app: [https://delacannon.github.io/solfa/](https://delacannon.github.io/solfa/)**
+
+![Solfa screenshot](public/og-image.png)
+
 Open-source music notation in the browser. Semantic score model, five modes
 (Setup · Write · Engrave · Play · Print), keyboard-first note entry, automatic engraving,
 built-in playback, PDF / MusicXML / MIDI export, MusicXML + MuseScore import. No server, no account.
