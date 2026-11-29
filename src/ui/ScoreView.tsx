@@ -49,6 +49,7 @@ export function ScoreView({ interactive = true, guides = false }: { interactive?
   const zoom = useStore((s) => s.zoom);
   const sel = useStore((s) => s.sel);
   const selDyn = useStore((s) => s.selDyn);
+  const selSpan = useStore((s) => s.selSpan);
   const caret = useStore((s) => s.caret);
   const spot = useStore((s) => s.spot);
   const playPos = useStore((s) => s.playPos);
@@ -66,7 +67,7 @@ export function ScoreView({ interactive = true, guides = false }: { interactive?
   const pageEls = useRef<(HTMLDivElement | null)[]>([]);
   const wrap = useRef<HTMLDivElement>(null);
   const scroller = useRef<HTMLDivElement>(null);
-  const [geo, setGeo] = useState<Geometry>({ bars: [] });
+  const [geo, setGeo] = useState<Geometry>({ bars: [], spans: [] });
   const [menu, setMenu] = useState<MenuState | null>(null);
   const [ghost, setGhost] = useState<Ghost | null>(null);
   // rubber-band selection: press on empty paper and drag
@@ -82,16 +83,19 @@ export function ScoreView({ interactive = true, guides = false }: { interactive?
 
   useLayoutEffect(() => {
     const bars: BarGeo[] = [];
+    const spans: Geometry['spans'] = [];
     plan.pages.forEach((_, i) => {
       const host = hosts.current[i];
       if (!host) return;
       try {
-        bars.push(...drawPage(plan, project, i, host).bars);
+        const g = drawPage(plan, project, i, host);
+        bars.push(...g.bars);
+        spans.push(...g.spans);
       } catch (err) {
         console.error('engraving failed on page', i + 1, err);
       }
     });
-    setGeo({ bars });
+    setGeo({ bars, spans });
   }, [plan, project]);
 
   // selection colouring lives outside the engraving pass → instant
@@ -101,7 +105,8 @@ export function ScoreView({ interactive = true, guides = false }: { interactive?
     root.querySelectorAll('.sel').forEach((n) => n.classList.remove('sel'));
     for (const id of sel) root.querySelectorAll(`[id^="vf-${id}_"]`).forEach((n) => n.classList.add('sel'));
     if (selDyn) root.querySelector(`[data-dyn="${selDyn}"]`)?.classList.add('sel');
-  }, [sel, selDyn, geo]);
+    if (selSpan) root.querySelectorAll(`[data-span="${selSpan}"]`).forEach((n) => n.classList.add('sel'));
+  }, [sel, selDyn, selSpan, geo]);
 
   const caretMark = markOf(geo, caret);
   const spotMark = markOf(geo, caret ? null : spot);
@@ -192,6 +197,9 @@ export function ScoreView({ interactive = true, guides = false }: { interactive?
     // a dynamic's text box is tall and can lie over the staff below: a note under the pointer wins
     const dyn = (e.target as Element).closest('[data-dyn]');
     if (dyn && !hit.tok?.evId && !s.caret) return cmd.selectDyn(dyn.getAttribute('data-dyn')!);
+    // a line (slur, hairpin, octave line …): a note under the pointer wins here too
+    const span = (e.target as Element).closest('[data-span]');
+    if (span && !hit.tok?.evId && !s.caret) return cmd.selectSpan(span.getAttribute('data-span')!);
     // a chord name or numeral: mark its bar, so Delete removes it
     const label = (e.target as Element).closest('[data-harmony]');
     if (label && !hit.tok?.evId && !s.caret) {

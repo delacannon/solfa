@@ -94,7 +94,7 @@ describe('voices and tuplets', () => {
   });
 
   it('shows extra voices only where they have music', () => {
-    const track = { events: [ev(0, 384), { ...ev(384, 192), id: 'v2', voice: 1 }], dynamics: [], slurs: [] };
+    const track = { events: [ev(0, 384), { ...ev(384, 192), id: 'v2', voice: 1 }], dynamics: [], spanners: [] };
     expect(notateStaff(track, 0, T(384), meter).map((t) => t.voice)).toEqual([0]);
     const bar2 = notateStaff(track, T(384), T(384), meter);
     expect(bar2.map((t) => [t.voice, t.rest, t.fullBar ?? false])).toEqual([

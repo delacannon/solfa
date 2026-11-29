@@ -15,6 +15,10 @@ function asV1(p: Project): Project {
     if (f.pickup) f.pickup /= K;
     for (const h of f.harmony ?? []) h.pos /= K;
     for (const t of Object.values(f.tracks)) {
+      // version 1 and 2 kept slurs as a pair of note ids
+      const notes = (sp: (typeof t.spanners)[number]) => t.events.filter((e) => (e.voice ?? 0) === (sp.voice ?? 0) && e.pos >= sp.from && e.pos < sp.to);
+      (t as unknown as { slurs: unknown[] }).slurs = t.spanners.map((sp) => ({ id: sp.id, from: notes(sp)[0].id, to: notes(sp).at(-1)!.id }));
+      delete (t as Partial<typeof t>).spanners;
       for (const e of t.events) [e.pos, e.dur] = [e.pos / K, e.dur / K];
       for (const d of t.dynamics) d.pos /= K;
       for (const x of t.tuplets ?? []) [x.pos, x.span] = [x.pos / K, x.span / K];
@@ -27,7 +31,7 @@ describe('project migration', () => {
   it('scales a version 1 project onto the fine grid', () => {
     const now = demoProject();
     const back = migrateProject(asV1(now));
-    expect(back.version).toBe(2);
+    expect(back.version).toBe(3);
     expect(back).toEqual(now);
   });
 

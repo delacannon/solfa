@@ -1,3 +1,4 @@
+import { OTTAVA_TEXT, spanLabel } from '../model/spanners';
 import { CornerDownLeft, Download, FileDown, FileMusic, FolderOpen, Printer, Spline, Link2 } from 'lucide-react';
 import { useShallow } from 'zustand/react/shallow';
 import { PAGES, dynGlyphs } from '../engine/layout';
@@ -5,7 +6,7 @@ import { describeDynamic } from '../model/dynamics';
 import { keyLabel, pitchName, sortPitches } from '../model/pitch';
 import { barAt, barMap, tempoAtBar } from '../model/time';
 import { TPQ, type Artic, type Dynamic, type LayoutOptions, type PageSize } from '../model/types';
-import { activeFlow, activeLayout, anchor, cmd, locate, staffInfo, useStore, type PopKind } from '../store';
+import { activeFlow, activeLayout, anchor, cmd, locate, locateSpan, staffInfo, useStore, type PopKind } from '../store';
 import { file } from './actions';
 import { DURS, Field, G, Glyph, Kbd, Tool, durName } from './bits';
 import { Progression } from './Progression';
@@ -118,13 +119,14 @@ const TILES: { kind: PopKind; label: string; keys: string; icon: string; text?: 
   { kind: 'tempo', label: 'Tempo', keys: 'Shift T', icon: '' },
   { kind: 'dynamics', label: 'Dynamics', keys: 'Shift D', icon: G.mf },
   { kind: 'lyrics', label: 'Lyrics', keys: 'Shift L', icon: 'la', text: true },
+  { kind: 'lines', label: 'Lines', keys: 'Shift O', icon: '\ue566' },
   { kind: 'bars', label: 'Bars', keys: 'Shift B', icon: '+', text: true },
 ];
 
 const SHORTCUTS: [string, string][] = [
   ['Shift N', 'note input on / off'],
   ['A – G', 'enter pitch'],
-  ['3 – 8', '32nd … whole'],
+  ['1 – 8', '128th … whole'],
   ['. , Q', 'dot · rest · chord'],
   ['0 - =', 'natural · flat · sharp'],
   ['T  S', 'tie · slur'],
@@ -138,6 +140,7 @@ export function WriteInspector() {
   const project = useStore((s) => s.project);
   const sel = useStore((s) => s.sel);
   const selDyn = useStore((s) => s.selDyn);
+  const selSpan = useStore((s) => s.selSpan);
   const caret = useStore((s) => s.caret);
   const a = useStore(useShallow((s) => anchor(s)));
   const flow = useStore((s) => activeFlow(s));
@@ -146,6 +149,11 @@ export function WriteInspector() {
   const first = sel[0] ? locate(project, sel[0]) : null;
   let dyn: { d: Dynamic; key: string } | null = null;
   if (selDyn) for (const [key, t] of Object.entries(flow.tracks)) for (const d of t.dynamics) if (d.id === selDyn) dyn = { d, key };
+  const span = selSpan ? locateSpan(project, selSpan) : null;
+  const where = (pos: number) => {
+    const b = barAt(bars, Math.min(pos, bars[bars.length - 1].start + bars[bars.length - 1].len - 1));
+    return `${b.index + 1}, beat ${+((pos - b.start) / TPQ + 1).toFixed(2)}`;
+  };
 
   return (
     <aside className="inspector">
@@ -163,7 +171,7 @@ export function WriteInspector() {
       </section>
 
       <section>
-        <h3>{caret ? 'Caret' : sel.length ? 'Selection' : selDyn ? 'Selection' : 'Here'}</h3>
+        <h3>{caret ? 'Caret' : sel.length || selDyn || span ? 'Selection' : 'Here'}</h3>
         <div className="readout">
           {first && !caret ? (
             <>
@@ -197,6 +205,43 @@ export function WriteInspector() {
               </dl>
               <p className="readout-note">
                 <Kbd>Del</Kbd> removes it · <Kbd>Shift D</Kbd> adds another
+              </p>
+            </>
+          ) : span ? (
+            <>
+              <p className="readout-big">{spanLabel(span.sp)}</p>
+              <dl>
+                <dt>Staff</dt>
+                <dd>{staffInfo(project, span.key).player?.name}</dd>
+                <dt>From</dt>
+                <dd>bar {where(span.sp.from)}</dd>
+                <dt>To</dt>
+                <dd>bar {where(span.sp.to)}</dd>
+              </dl>
+              {span.sp.kind === 'hairpin' && (
+                <div className="seg">
+                  <button className={span.sp.cresc ? 'on' : ''} onClick={() => cmd.editSpan({ cresc: true })}>
+                    Cresc. &lt;
+                  </button>
+                  <button className={!span.sp.cresc ? 'on' : ''} onClick={() => cmd.editSpan({ cresc: false })}>
+                    Dim. &gt;
+                  </button>
+                  <button className={span.sp.niente ? 'on' : ''} onClick={() => cmd.editSpan({ niente: !span.sp.niente })}>
+                    niente
+                  </button>
+                </div>
+              )}
+              {span.sp.kind === 'ottava' && (
+                <div className="seg">
+                  {[2, 1, -1, -2].map((o) => (
+                    <button key={o} className={(span.sp.octaves ?? 1) === o ? 'on' : ''} onClick={() => cmd.editSpan({ octaves: o })}>
+                      {OTTAVA_TEXT[o]}
+                    </button>
+                  ))}
+                </div>
+              )}
+              <p className="readout-note">
+                <Kbd>Alt ←/→</Kbd> moves · <Kbd>Shift Alt ←/→</Kbd> length · <Kbd>Del</Kbd> removes
               </p>
             </>
           ) : selDyn ? (

@@ -1,7 +1,16 @@
 import { midiOf } from '../../model/pitch';
 import { WHOLE, type Artic, type Clef, type Pitch } from '../../model/types';
-import { barStarts, bump, type RawNote, type RawPart, type RawScore, type RawTuplet } from './build';
+import { barStarts, bump, type RawNote, type RawPart, type RawScore, type RawSpan, type RawTuplet } from './build';
 import { dig, kid, kids, num, parseXml, spell, str } from './xml';
+
+/** MuseScore ottava subtype (`8va`, `15mb` … or 0–3 in old files) as octaves. */
+const msOttava = (sub: string) => {
+  const n = /^\d$/.test(sub) ? [1, -1, 2, -2][+sub] : (/15/.test(sub) ? 2 : 1) * (/b/i.test(sub) ? -1 : 1);
+  return n ?? 1;
+};
+
+/** MuseScore spanner types read as lines. */
+const MS_SPANS: Record<string, RawSpan['kind']> = { HairPin: 'hairpin', Ottava: 'ottava', Pedal: 'pedal', Trill: 'trill', TextLine: 'line' };
 
 const DUR: Record<string, number> = {
   long: WHOLE * 4,
@@ -110,9 +119,12 @@ export function parseMscx(src: string): RawScore {
       notes: [],
       dynamics: [],
       slurs: [],
+      spans: [],
       tuplets: [],
       clefChanges: [],
     };
+    /** voice-level lines still open, by type and staff */
+    const openLines = new Map<string, RawSpan>();
     for (const c of ins ? kids(ins, 'clef') : []) {
       const clef = clefFrom(c.textContent?.trim() ?? '');
       if (clef) part.clefs[Number(c.getAttribute('staff') ?? 1) - 1] = clef;
@@ -169,6 +181,34 @@ export function parseMscx(src: string): RawScore {
               case 'Fermata':
                 fermata = true;
                 break;
+              case 'Spanner': {
+                // voice-level lines: a start element (with the line and `next`) and an end element (with `prev`)
+                const type = el.getAttribute('type') ?? '';
+                const kind = MS_SPANS[type];
+                if (!kind) break;
+                const id = `${type}:${staff}`;
+                const body = kid(el, type);
+                if (kid(el, 'prev') && !body) {
+                  const was = openLines.get(id);
+                  if (was) {
+                    was.to = base + cur;
+                    if (was.to > was.from) part.spans!.push(was);
+                    openLines.delete(id);
+                  }
+                  break;
+                }
+                const sub = str(body, 'subtype');
+                const props: Partial<RawSpan> =
+                  kind === 'hairpin'
+                    ? { cresc: !/^(1|3|decresc|dim)/i.test(sub) }
+                    : kind === 'ottava'
+                      ? { octaves: msOttava(sub) }
+                      : kind === 'line'
+                        ? { text: plain(str(body, 'beginText')) || undefined }
+                        : {};
+                openLines.set(id, { staff, kind, from: base + cur, to: base + cur, ...props });
+                break;
+              }
               case 'Tempo': {
                 const bps = num(el, 'tempo');
                 if (bps && !score.tempos.some((t) => t.bar === bar)) {

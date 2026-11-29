@@ -6,7 +6,7 @@ import { DURS } from './bits';
 
 const MODES: Mode[] = ['setup', 'write', 'engrave', 'play', 'print'];
 const DUR_KEYS: Record<string, number> = Object.fromEntries(DURS.map((d) => [d.key, d.base]));
-const POP_KEYS: Record<string, PopKind> = { D: 'dynamics', M: 'meter', K: 'key', T: 'tempo', B: 'bars', L: 'lyrics' };
+const POP_KEYS: Record<string, PopKind> = { D: 'dynamics', M: 'meter', K: 'key', T: 'tempo', B: 'bars', L: 'lyrics', O: 'lines' };
 const ARTIC_KEYS: Record<string, Artic> = { ']': 'staccato', '[': 'accent', "'": 'tenuto', '\\': 'marcato' };
 const STEP: Record<string, number> = { c: 0, d: 1, e: 2, f: 3, g: 4, a: 5, b: 6 };
 
@@ -69,6 +69,8 @@ function onKey(e: KeyboardEvent) {
   if (s.mode === 'engrave' && e.shiftKey && k === 'S') return done(), cmd.toggleBreak();
   if (s.mode !== 'write') return;
 
+  // a selected line: Alt+←/→ moves it, Shift+Alt+←/→ lengthens or shortens it
+  if (s.selSpan && e.altKey && (k === 'ArrowLeft' || k === 'ArrowRight')) return done(), cmd.moveSpan(k === 'ArrowRight' ? 1 : -1, e.shiftKey);
   if (e.altKey && (k === 'ArrowUp' || k === 'ArrowDown')) return done(), cmd.transpose(e.shiftKey ? 'semi' : 'step', k === 'ArrowUp' ? 1 : -1);
   if (e.altKey) return;
 

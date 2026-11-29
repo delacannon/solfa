@@ -8,6 +8,10 @@ import { StrictMode } from 'react';
 import { createRoot } from 'react-dom/client';
 import { App } from './ui/App';
 import './styles.css';
+import { cmd, useStore } from './store';
+
+// dev builds expose the store for automated checks
+if (import.meta.env.DEV) Object.assign(window, { solfa: { cmd, useStore } });
 
 // Engraving metrics depend on the music font being present before the first layout.
 const fonts = Promise.all([document.fonts.load('40px Bravura'), document.fonts.load('16px Academico'), document.fonts.load('bold 16px Academico')]);

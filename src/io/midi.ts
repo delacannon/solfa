@@ -1,5 +1,6 @@
 import { instrument } from '../model/instruments';
 import { midiOf } from '../model/pitch';
+import { levelAt } from '../model/expression';
 import { barMap } from '../model/time';
 import { TPQ, type Flow, type Project, type Sound } from '../model/types';
 
@@ -57,9 +58,11 @@ export function toMidi(project: Project, flow: Flow): Uint8Array {
       for (const e of tr?.events ?? [])
         for (const p of e.pitches) {
           const m = Math.max(0, Math.min(127, midiOf(p)));
-          ev.push({ t: e.pos, d: [0x90 | channel, m, 84] });
+          ev.push({ t: e.pos, d: [0x90 | channel, m, Math.max(1, Math.min(127, Math.round(levelAt(tr, e.pos) * 124)))] });
           ev.push({ t: e.pos + e.dur, d: [0x80 | channel, m, 0], off: true });
         }
+      for (const sp of tr?.spanners ?? [])
+        if (sp.kind === 'pedal') ev.push({ t: sp.from, d: [0xb0 | channel, 64, 127] }, { t: sp.to, d: [0xb0 | channel, 64, 0], off: true });
       tracks.push(chunk(ev));
     });
   });

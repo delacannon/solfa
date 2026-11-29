@@ -1,4 +1,4 @@
-import { activeLayout, cmd, useStore, type PopKind } from '../store';
+import { activeLayout, cmd, locateSpan, useStore, type PopKind } from '../store';
 import type { Artic, Mode } from '../model/types';
 import { file } from './actions';
 import { DURS } from './bits';
@@ -62,6 +62,21 @@ export function commands(): Command[] {
     { id: 'write.grace', title: 'Grace notes on / off', group: 'Write', keys: '/', run: write(() => cmd.toggleGrace()) },
     ...[0, 1, 2, 3].map((v) => ({ id: `write.voice${v}`, title: `Voice ${v + 1} — write into it, or move the selection there`, group: 'Write', run: write(() => cmd.setVoice(v)) })),
     ...(['treble', 'bass', 'alto', 'tenor', 'treble8vb'] as const).map((c) => ({ id: `write.clef.${c}`, title: `Clef from this bar: ${c === 'treble8vb' ? 'treble, octave lower' : c}`, group: 'Notations', run: write(() => cmd.setClef(c)) })),
+    { id: 'write.lines', title: 'Lines… (8va, pedal, trill, gliss, hairpin, line)', group: 'Notations', keys: 'Shift O', run: write(() => cmd.openPopover('lines')) },
+    ...(
+      [
+        ['cresc', 'Crescendo hairpin over the selection', { kind: 'hairpin', cresc: true }],
+        ['dim', 'Diminuendo hairpin over the selection', { kind: 'hairpin', cresc: false }],
+        ['8va', 'Octave line 8va (written an octave lower)', { kind: 'ottava', octaves: 1 }],
+        ['8vb', 'Octave line 8vb (written an octave higher)', { kind: 'ottava', octaves: -1 }],
+        ['15ma', 'Octave line 15ma', { kind: 'ottava', octaves: 2 }],
+        ['ped', 'Pedal line over the selection', { kind: 'pedal' }],
+        ['tr', 'Trill over the selection', { kind: 'trill' }],
+        ['gliss', 'Glissando between the selected notes', { kind: 'gliss' }],
+        ['line', 'Plain line over the selection', { kind: 'line' }],
+      ] as const
+    ).map(([id, title, spec]) => ({ id: `write.span.${id}`, title, group: 'Notations', run: write(() => cmd.addSpanner(spec)) })),
+    { id: 'write.span.flip', title: 'Selected hairpin: crescendo ↔ diminuendo', group: 'Notations', run: () => flipHairpin() },
     { id: 'write.repeat.start', title: 'Repeat barline: start at this bar (on / off)', group: 'Notations', run: write(() => cmd.toggleRepeat('start')) },
     { id: 'write.repeat.end', title: 'Repeat barline: end after this bar (on / off)', group: 'Notations', run: write(() => cmd.toggleRepeat('end')) },
     { id: 'view.transposed', title: 'Concert pitch / transposed pitch (this layout)', group: 'View', run: () => cmd.setOpt({ transposed: !activeLayout().opts.transposed }) },
@@ -79,4 +94,10 @@ export function commands(): Command[] {
     { id: 'file.midi', title: 'Export MIDI', group: 'File', run: file.midi },
     { id: 'file.print', title: 'Print / save as PDF', group: 'File', keys: 'Ctrl P', run: file.print },
   ];
+}
+
+function flipHairpin() {
+  const s = useStore.getState();
+  const at = s.selSpan ? locateSpan(s.project, s.selSpan) : null;
+  if (at?.sp.kind === 'hairpin') cmd.editSpan({ cresc: !at.sp.cresc });
 }

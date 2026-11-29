@@ -1,6 +1,7 @@
 import { instrument } from '../model/instruments';
-import { midiOf } from '../model/pitch';
-import { barMap, flowLength, playOrder, posAtSeconds, secondsAt } from '../model/time';
+import { keyAlter, midiOf } from '../model/pitch';
+import { VEL, levelAt, pedalUntil, trillAt } from '../model/expression';
+import { barAt, barMap, flowLength, playOrder, posAtSeconds, secondsAt } from '../model/time';
 import type { Flow, Project, Sound } from '../model/types';
 import { SAMPLE_SETS, sampleMidi } from './samples';
 
@@ -24,7 +25,7 @@ const PATCH: Record<Sound, Patch> = {
 };
 
 /** Loudness (0–1) each dynamic plays at. */
-export const VEL: Record<string, number> = { ppp: 0.2, pp: 0.3, p: 0.42, mp: 0.55, mf: 0.68, f: 0.82, ff: 0.95, fff: 1, sf: 0.9, sfz: 0.95, fp: 0.8, fz: 0.9 };
+export { VEL };
 
 let ctx: AudioContext | null = null;
 let out: AudioNode;
@@ -278,13 +279,12 @@ function start(project: Project, flow: Flow, fromPos: number, onPos: (pos: numbe
     ins.staves.forEach((_, si) => {
       const tr = flow.tracks[`${pl.id}:${si}`];
       if (!tr) return;
-      const dyns = [...tr.dynamics].sort((x, y) => x.pos - y.pos);
       for (const seg of segs)
       for (const ev of tr.events) {
         if (ev.pos + ev.dur <= seg.from || ev.pos >= seg.to) continue;
         const s = Math.max(ev.pos, seg.from);
-        let vel = 0.68;
-        for (const d of dyns) if (d.pos <= ev.pos) vel = VEL[d.text] ?? vel;
+        // dynamics shaped by hairpins
+        let vel = levelAt(tr, ev.pos);
         let len = secondsAt(flow, bars, Math.min(ev.pos + ev.dur, seg.to)) - secondsAt(flow, bars, s);
         const ar = ev.artics ?? [];
         if (ar.includes('staccato')) len *= 0.45;
@@ -294,6 +294,20 @@ function start(project: Project, flow: Flow, fromPos: number, onPos: (pos: numbe
         if (ar.includes('accent')) vel = Math.min(1, vel * 1.25);
         if (ar.includes('marcato')) vel = Math.min(1, vel * 1.35);
         const when = t0 + seg.at + secondsAt(flow, bars, s) - secondsAt(flow, bars, seg.from);
+        // the sustain pedal holds the sound until it lifts
+        const lift = pedalUntil(tr, s);
+        if (lift !== undefined) len = Math.max(len, secondsAt(flow, bars, Math.min(lift, seg.to)) - secondsAt(flow, bars, s));
+        if (trillAt(tr, ev.pos, ev.voice ?? 0) && len > 0.15) {
+          // a trill: the note and the next one up in the key, alternating quickly
+          const fifths = barAt(bars, ev.pos).fifths;
+          const each = 0.075;
+          for (const p of ev.pitches) {
+            const up = p.step === 6 ? { step: 0, octave: p.octave + 1 } : { step: p.step + 1, octave: p.octave };
+            const upper = midiOf({ ...up, alter: keyAlter(fifths, up.step) });
+            for (let t = 0, i = 0; t < len - 0.02; t += each, i++) tone(when + t, Math.min(each * 1.1, len - t), i % 2 ? upper : midiOf(p), vel * (i ? 0.85 : 1), ins.sound, gain, ins.samples);
+          }
+          continue;
+        }
         for (const p of ev.pitches) tone(when, len, midiOf(p), vel, ins.sound, gain, ins.samples);
         // grace notes: quick, lighter, squeezed in just ahead of the beat
         if (ev.graces?.length && ev.pos >= seg.from) {

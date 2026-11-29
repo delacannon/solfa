@@ -6,6 +6,7 @@ import * as audio from './audio/player';
 import { splitHands, tidy, type Played } from './io/import/perform';
 import { isProject } from './io/files';
 import { migrateProject, migrateTicks } from './model/migrate';
+import { SPAN_NAMES, overNotes, pruneSpanners, spanNotes } from './model/spanners';
 import { blankProject, defaultOpts, demoProject, harmonyExampleProject, lullabyStudyProject, quietPianoProject, twoPagePianoProject, emptyTrack, newFlow, newPlayer, partLayout, uid } from './model/factory';
 import { accompany, type Pattern } from './model/accompany';
 import { generateMelody, type Form, type Span } from './model/melody';
@@ -14,14 +15,14 @@ import { instrument } from './model/instruments';
 import { clefCentre, diatonic, fromDiatonic, keyAlter, midiOf, nearest, spellInKey, transposeChromatic, transposeDiatonic } from './model/pitch';
 import { barAt, barLen, barMap, flowLength, tempoAtBar } from './model/time';
 import { baseClef, clefAt, plainClef, staffShift, toConcert, toWritten, writtenFifths } from './model/transpose';
-import { GRID, TPQ, VOICES, WHOLE, isPlainValue, staffKey, val, type Artic, type Clef, type Flow, type LayoutOptions, type Mode, type NoteEvent, type Pitch, type Player, type Project, type Track, type Tuplet } from './model/types';
+import { GRID, NOTE_SPANS, TPQ, VOICES, WHOLE, isPlainValue, staffKey, val, type Spanner, type Artic, type Clef, type Flow, type LayoutOptions, type Mode, type NoteEvent, type Pitch, type Player, type Project, type Track, type Tuplet } from './model/types';
 
 export interface Caret {
   flowId: string;
   staffKey: string;
   pos: number;
 }
-export type PopKind = 'dynamics' | 'meter' | 'key' | 'tempo' | 'bars' | 'lyrics' | 'tuplet';
+export type PopKind = 'dynamics' | 'meter' | 'key' | 'tempo' | 'bars' | 'lyrics' | 'tuplet' | 'lines';
 
 interface UIState {
   mode: Mode;
@@ -29,6 +30,8 @@ interface UIState {
   flowId: string;
   sel: string[];
   selDyn: string | null;
+  /** selected line (slur, hairpin, octave line …) */
+  selSpan: string | null;
   /** a clicked empty spot: where input/popovers will act */
   spot: Caret | null;
   /** note-input caret (non-null = input active) */
@@ -45,6 +48,8 @@ interface UIState {
   /** grace notes waiting for the note they lean on */
   pendingGrace: Pitch[][];
   clipTuplets: Tuplet[];
+  /** lines copied with the notes, positions from the first copied note */
+  clipSpans: Spanner[];
   /** the chord progression being sketched in the helper */
   prog: string;
   /** progressions the user saved under a name */
@@ -142,6 +147,7 @@ export const useStore = create<State>()(
   flowId: initial.flows[0].id,
   sel: [],
   selDyn: null,
+  selSpan: null,
   spot: null,
   caret: null,
   lastInput: null,
@@ -153,6 +159,7 @@ export const useStore = create<State>()(
   grace: false,
   pendingGrace: [],
   clipTuplets: [],
+  clipSpans: [],
   prog: 'I | [iiø/vi V/vi] → vi | [{ii/IV} V/IV] → IV iii | [ii V] →',
   progs: [],
   popover: null,
@@ -169,7 +176,7 @@ export const useStore = create<State>()(
     }),
     {
       name: STORE_KEY,
-      version: 2,
+      version: 3,
       storage,
       // saved by an older version: every project in the history moves to the current time grid
       migrate: (saved, version) => {
@@ -211,10 +218,12 @@ const set = useStore.setState;
 
 /* ───────────── helpers ───────────── */
 
-function mutate(fn: (p: Project) => void) {
+/** Change the project as one undo step; `join` folds the change into the step just made. */
+function mutate(fn: (p: Project) => void, join = false) {
   set((s) => {
     const next = produce(s.project, fn);
-    return next === s.project ? s : { project: next, past: [...s.past.slice(-199), s.project], future: [] };
+    if (next === s.project) return s;
+    return join && s.past.length ? { project: next, future: [] } : { project: next, past: [...s.past.slice(-199), s.project], future: [] };
   });
 }
 /** Change without an undo step (mixer, continuous sliders). */
@@ -238,6 +247,34 @@ interface Located {
   track: Track;
   ev: NoteEvent;
 }
+export function locateSpan(p: Project, id: string): { flow: Flow; key: string; track: Track; sp: Spanner } | null {
+  for (const flow of p.flows)
+    for (const [key, track] of Object.entries(flow.tracks)) {
+      const sp = track.spanners.find((x) => x.id === id);
+      if (sp) return { flow, key, track, sp };
+    }
+  return null;
+}
+
+/**
+ * The stretch a new line covers: the selected notes of one staff; in note input, from the caret to the
+ * end of its bar; else the marked bar.
+ */
+function spanRange(s: State): { flowId: string; staffKey: string; from: number; to: number; voice: number } | null {
+  const ls = s.sel.map((id) => locate(s.project, id)).filter((x): x is Located => !!x);
+  if (ls.length) {
+    const on = ls.filter((l) => l.key === ls[0].key).sort((a, b) => a.ev.pos - b.ev.pos);
+    return { flowId: on[0].flow.id, staffKey: on[0].key, ...overNotes(on[0].ev, on[on.length - 1].ev), voice: vOf(on[0].ev) };
+  }
+  const at = s.caret ?? s.spot;
+  if (!at) return null;
+  const bars = barMap(flowOf(s.project, at.flowId));
+  if (at.pos >= flowLength(bars)) return null;
+  const b = barAt(bars, at.pos);
+  const from = s.caret ? at.pos : b.start;
+  return { flowId: at.flowId, staffKey: at.staffKey, from, to: b.start + b.len, voice: s.caret ? s.voice : 0 };
+}
+
 export function locate(p: Project, id: string): Located | null {
   for (const flow of p.flows)
     for (const [key, track] of Object.entries(flow.tracks)) {
@@ -319,8 +356,7 @@ function clearRange(t: Track, from: number, to: number, keep?: string, voice = 0
     if (e.pos < from && e.pos + e.dur > from) e.dur = from - e.pos;
     return true;
   });
-  const ids = new Set(t.events.map((e) => e.id));
-  t.slurs = t.slurs.filter((s) => ids.has(s.from) && ids.has(s.to));
+  pruneSpanners(t);
 }
 
 function ensureLength(flow: Flow, end: number) {
@@ -376,7 +412,7 @@ export const cmd = {
     const s = get();
     const next = additive ? [...new Set(s.sel.some((x) => ids.includes(x)) ? s.sel.filter((x) => !ids.includes(x)) : [...s.sel, ...ids])] : ids;
     const first = next[0] ? locate(s.project, next[0]) : null;
-    set({ sel: next, selDyn: null, spot: null, caret: null, flowId: first?.flow.id ?? s.flowId });
+    set({ sel: next, selDyn: null, selSpan: null, spot: null, caret: null, flowId: first?.flow.id ?? s.flowId });
     if (first && !additive && !s.playing) audition(first.key, first.ev.pitches);
   },
   /** Select a set of notes at once (rubber-band), without auditioning. */
@@ -385,7 +421,7 @@ export const cmd = {
     const next = additive ? [...new Set([...s.sel, ...ids])] : ids;
     if (!next.length) return;
     const first = locate(s.project, next[0]);
-    set({ sel: next, selDyn: null, spot: null, caret: null, loop: null, flowId: first?.flow.id ?? s.flowId });
+    set({ sel: next, selDyn: null, selSpan: null, spot: null, caret: null, loop: null, flowId: first?.flow.id ?? s.flowId });
   },
   selectRangeTo(id: string) {
     const s = get();
@@ -396,7 +432,7 @@ export const cmd = {
     set({ sel: [a.ev.id, ...a.track.events.filter((e) => e.pos >= lo && e.pos <= hi && e.id !== a.ev.id).map((e) => e.id)], caret: null });
   },
   selectDyn(id: string) {
-    set({ selDyn: id, sel: [], caret: null, spot: null, loop: null });
+    set({ selDyn: id, selSpan: null, sel: [], caret: null, spot: null, loop: null });
     // let the marking be heard: the note it sits on, at that loudness
     for (const f of get().project.flows)
       for (const [key, t] of Object.entries(f.tracks)) {
@@ -410,14 +446,14 @@ export const cmd = {
   setSpot(spot: Caret | null) {
     const s = get();
     if (s.caret && spot) return set({ caret: spot, flowId: spot.flowId, lastInput: null });
-    set({ spot, sel: [], selDyn: null, flowId: spot?.flowId ?? s.flowId, loop: null });
+    set({ spot, sel: [], selDyn: null, selSpan: null, flowId: spot?.flowId ?? s.flowId, loop: null });
   },
   /** Mark a span of bars directly (rubber-band over empty bars). */
   markBars(flowId: string, staffKey: string, from: number, to: number) {
     const bars = barMap(flowOf(get().project, flowId));
     const loop = { flowId, from: Math.max(0, Math.min(from, to)), to: Math.min(bars.length - 1, Math.max(from, to)) };
     if (get().playing) cmd.stop();
-    set({ loop, sel: [], selDyn: null, flowId, spot: { flowId, staffKey, pos: bars[loop.from].start } });
+    set({ loop, sel: [], selDyn: null, selSpan: null, flowId, spot: { flowId, staffKey, pos: bars[loop.from].start } });
   },
   /** Shift + click: stretch a bar range from the marked bar to this one. Playback loops over it. */
   loopTo(at: Caret) {
@@ -427,7 +463,7 @@ export const cmd = {
     const a = anchor(s);
     const origin = s.loop?.flowId === at.flowId ? (hit < s.loop.from ? s.loop.to : s.loop.from) : a && a.flowId === at.flowId ? barAt(bars, a.pos).index : hit;
     const loop = { flowId: at.flowId, from: Math.min(origin, hit), to: Math.max(origin, hit) };
-    set({ loop, sel: [], selDyn: null, flowId: at.flowId, spot: { flowId: at.flowId, staffKey: at.staffKey, pos: bars[loop.from].start } });
+    set({ loop, sel: [], selDyn: null, selSpan: null, flowId: at.flowId, spot: { flowId: at.flowId, staffKey: at.staffKey, pos: bars[loop.from].start } });
     if (s.playing) cmd.stop();
     toast(`Loop: bar${loop.from === loop.to ? ` ${loop.from + 1}` : `s ${loop.from + 1}–${loop.to + 1}`} · Space plays it round and round`, 3200);
   },
@@ -436,7 +472,7 @@ export const cmd = {
     set({ loop: null });
   },
   clearSelection() {
-    set({ sel: [], selDyn: null, spot: null, loop: null });
+    set({ sel: [], selDyn: null, selSpan: null, spot: null, loop: null });
   },
   selectAll() {
     const s = get();
@@ -478,7 +514,7 @@ export const cmd = {
     const a = anchor();
     if (!a) return;
     const from = get().sel[0] ? locate(get().project, get().sel[0]) : null;
-    set({ caret: a, sel: [], selDyn: null, spot: null, lastInput: null, mode: 'write', flowId: a.flowId, voice: from ? vOf(from.ev) : get().voice });
+    set({ caret: a, sel: [], selDyn: null, selSpan: null, spot: null, lastInput: null, mode: 'write', flowId: a.flowId, voice: from ? vOf(from.ev) : get().voice });
   },
   stopInput() {
     const c = get().caret;
@@ -584,7 +620,7 @@ export const cmd = {
     if (s.caret) {
       set({ caret: { ...at, pos: at.pos + d }, lastInput: id, acc: null, flowId: at.flowId });
       ensureCaretRoom();
-    } else set({ sel: [id], selDyn: null, spot: null, flowId: at.flowId });
+    } else set({ sel: [id], selDyn: null, selSpan: null, spot: null, flowId: at.flowId });
   },
   /** Point commands at a spot: moves the caret in note input, otherwise marks the spot. */
   aim(at: Caret) {
@@ -659,8 +695,7 @@ export const cmd = {
       const t = locate(p, l0.ev.id)!.track;
       t.events = t.events.filter((e) => !(vOf(e) === tp.voice && e.pos >= tp.pos && e.pos < tp.pos + tp.span));
       t.tuplets = (t.tuplets ?? []).filter((x) => x.id !== tp.id);
-      const ids = new Set(t.events.map((e) => e.id));
-      t.slurs = t.slurs.filter((x) => ids.has(x.from) && ids.has(x.to));
+      pruneSpanners(t);
     });
     set({ sel: [], spot: { flowId: l0.flow.id, staffKey: l0.key, pos: tp.pos } });
   },
@@ -720,7 +755,7 @@ export const cmd = {
     mutate((p) => {
       const tr = flowOf(p, c.flowId).tracks[c.staffKey];
       tr.events = tr.events.filter((e) => e.id !== prev.id);
-      tr.slurs = tr.slurs.filter((x) => x.from !== prev.id && x.to !== prev.id);
+      pruneSpanners(tr);
     });
     set({ caret: { ...c, pos: prev.pos }, lastInput: null });
   },
@@ -832,7 +867,7 @@ export const cmd = {
       if (!next || !same) return;
       l.ev.dur += next.dur;
       l.track.events = l.track.events.filter((e) => e !== next);
-      l.track.slurs = l.track.slurs.filter((x) => x.from !== next.id && x.to !== next.id);
+      pruneSpanners(l.track);
     });
     if (get().project === s.project) toast('Tie needs the same pitch right after');
   },
@@ -841,19 +876,86 @@ export const cmd = {
     const ls = s.sel.map((id) => locate(s.project, id)).filter((x): x is Located => !!x);
     if (ls.length < 2 || ls.some((l) => l.key !== ls[0].key)) return toast('Select two or more notes on one staff for a slur');
     ls.sort((a, b) => a.ev.pos - b.ev.pos);
-    const from = ls[0].ev.id;
-    const to = ls[ls.length - 1].ev.id;
+    const { from, to } = overNotes(ls[0].ev, ls[ls.length - 1].ev);
+    const voice = vOf(ls[0].ev);
     mutate((p) => {
-      const t = locate(p, from)!.track;
-      const had = t.slurs.some((x) => x.from === from && x.to === to);
-      t.slurs = had ? t.slurs.filter((x) => !(x.from === from && x.to === to)) : [...t.slurs, { id: uid('s'), from, to }];
+      const t = locate(p, ls[0].ev.id)!.track;
+      const same = (x: Spanner) => x.kind === 'slur' && x.from === from && x.to === to && (x.voice ?? 0) === voice;
+      const had = t.spanners.some(same);
+      t.spanners = had ? t.spanners.filter((x) => !same(x)) : [...t.spanners, { id: uid('s'), kind: 'slur', from, to, ...voiced(voice) }];
     });
+  },
+  /**
+   * Add a line over the selected notes — or, in note input, from the caret to the end of its bar; or over
+   * the marked bar. Slurs, glissandos and trills join the notes of the voice inside that stretch.
+   */
+  addSpanner(spec: Omit<Spanner, 'id' | 'from' | 'to'>): boolean {
+    const s = get();
+    const r = spanRange(s);
+    if (!r) return toast('Select notes, or start note input, to add a line'), false;
+    const voice = spec.voice ?? r.voice;
+    const t0 = flowOf(s.project, r.flowId).tracks[r.staffKey];
+    const sp: Spanner = { ...spec, id: uid('s'), from: r.from, to: r.to, ...voiced(voice) };
+    if (NOTE_SPANS.has(sp.kind)) {
+      const n = spanNotes(t0, sp).length;
+      if (n < (sp.kind === 'trill' ? 1 : 2)) return toast(`A ${SPAN_NAMES[sp.kind].toLowerCase()} needs ${sp.kind === 'trill' ? 'a note' : 'two notes'} to join`), false;
+    }
+    mutate((p) => {
+      const t = flowOf(p, r.flowId).tracks[r.staffKey];
+      // one octave line or pedal line at a time on a staff: a new one replaces what it overlaps
+      if (sp.kind === 'ottava' || sp.kind === 'pedal') t.spanners = t.spanners.filter((x) => x.kind !== sp.kind || x.to <= sp.from || x.from >= sp.to);
+      t.spanners.push(sp);
+    });
+    set({ selSpan: sp.id, sel: [], selDyn: null });
+    return true;
+  },
+  /** Hairpin typed in the dynamics popover: `<`, `>`, `p<f`, `mf > pp`; the dynamics land at its ends. */
+  addHairpin(cresc: boolean, start?: string, end?: string): boolean {
+    const r = spanRange(get());
+    if (!r) return toast('Select notes, or start note input, to add a hairpin'), false;
+    if (!cmd.addSpanner({ kind: 'hairpin', cresc })) return false;
+    mutate((p) => {
+      const t = flowOf(p, r.flowId).tracks[r.staffKey];
+      const put = (pos: number, text: string) => (t.dynamics = [...t.dynamics.filter((d) => d.pos !== pos), { id: uid('d'), pos, text }]);
+      if (start) put(r.from, start);
+      if (end) put(r.to, end);
+    }, true);
+    return true;
+  },
+  selectSpan(id: string) {
+    set({ selSpan: id, selDyn: null, sel: [], caret: null, spot: null, loop: null });
+  },
+  /** Move the selected line by the armed value, or only its end (`grow`) to lengthen or shorten it. */
+  moveSpan(dir: -1 | 1, grow = false) {
+    const s = get();
+    const at = s.selSpan ? locateSpan(s.project, s.selSpan) : null;
+    if (!at) return;
+    const step = armed(s) * dir;
+    const total = flowLength(barMap(at.flow));
+    const { from, to } = at.sp;
+    const next = grow ? { from, to: Math.max(from + GRID, Math.min(total, to + step)) } : { from: from + step, to: to + step };
+    if (next.from < 0 || next.to > total) return;
+    mutate((p) => {
+      Object.assign(locateSpan(p, at.sp.id)!.sp, next);
+    });
+  },
+  /** Change a property of the selected line (hairpin direction, ottava size, text …). */
+  editSpan(patch: Partial<Omit<Spanner, 'id'>>) {
+    const id = get().selSpan;
+    if (id)
+      mutate((p) => {
+        Object.assign(locateSpan(p, id)?.sp ?? {}, patch);
+      });
   },
   del() {
     const s = get();
+    if (s.selSpan) {
+      mutate((p) => p.flows.forEach((f) => Object.values(f.tracks).forEach((t) => (t.spanners = t.spanners.filter((x) => x.id !== s.selSpan)))));
+      return set({ selSpan: null });
+    }
     if (s.selDyn) {
       mutate((p) => p.flows.forEach((f) => Object.values(f.tracks).forEach((t) => (t.dynamics = t.dynamics.filter((d) => d.id !== s.selDyn)))));
-      return set({ selDyn: null });
+      return set({ selDyn: null, selSpan: null });
     }
     // no notes selected: Delete empties the marked bars — every staff of a Shift-click range, or the one marked bar
     if (!s.sel.length) {
@@ -895,8 +997,8 @@ export const cmd = {
         const removed = Object.values(f.tracks).flatMap((t) => t.events.filter((e) => ids.has(e.id)));
         Object.values(f.tracks).forEach((t) => {
           t.events = t.events.filter((e) => !ids.has(e.id));
-          t.slurs = t.slurs.filter((x) => !ids.has(x.from) && !ids.has(x.to));
           pruneTuplets(t);
+          pruneSpanners(t);
         });
         // a chord label whose notes were just deleted, with nothing left sounding under it, goes too
         if (f.harmony?.length && removed.length) {
@@ -915,9 +1017,11 @@ export const cmd = {
     if (!ls.length) return;
     const min = Math.min(...ls.map((l) => l.ev.pos));
     const tuplets = (ls[0].track.tuplets ?? []).filter((x) => ls.some((l) => vOf(l.ev) === x.voice && l.ev.pos >= x.pos && l.ev.pos < x.pos + x.span));
+    const max = Math.max(...ls.map((l) => l.ev.pos + l.ev.dur));
     set({
       clipboard: ls.map((l) => ({ ...l.ev, pos: l.ev.pos - min, pitches: l.ev.pitches.map((x) => ({ ...x })) })),
       clipTuplets: tuplets.map((x) => ({ ...x, pos: x.pos - min })),
+      clipSpans: ls[0].track.spanners.filter((x) => x.from >= min && x.to <= max).map((x) => ({ ...x, from: x.from - min, to: x.to - min })),
     });
     toast(`Copied ${ls.length} note${ls.length > 1 ? 's' : ''}`);
   },
@@ -947,6 +1051,7 @@ export const cmd = {
         ids.push(id);
         t.events.push({ ...e, id, pos: a.pos + e.pos, pitches: e.pitches.map((x) => ({ ...x })) });
       }
+      for (const x of s.clipSpans) t.spanners.push({ ...x, id: uid('s'), from: a.pos + x.from, to: a.pos + x.to });
       sortEvents(t);
     });
     set({ sel: ids, caret: null, spot: null });
@@ -1151,8 +1256,8 @@ export const cmd = {
           t.events = t.events.filter((e) => !bad.some((x) => (e.voice ?? 0) === x.voice && e.pos >= x.pos && e.pos < x.pos + x.span));
           t.tuplets = t.tuplets.filter((x) => !bad.includes(x));
         }
-        const ids = new Set(t.events.map((e) => e.id));
-        t.slurs = t.slurs.filter((x) => ids.has(x.from) && ids.has(x.to));
+        t.spanners = t.spanners.filter((x) => x.from < len).map((x) => ({ ...x, to: Math.min(x.to, len) }));
+        pruneSpanners(t);
         if (t.clefs) t.clefs = t.clefs.filter((c) => c.bar < f.bars);
       }
       f.breaks = f.breaks.filter((b) => b < f.bars);
@@ -1282,7 +1387,7 @@ export const cmd = {
           map.set(e.id, n);
           e.id = n;
         });
-        t.slurs.forEach((s) => Object.assign(s, { id: uid('s'), from: map.get(s.from), to: map.get(s.to) }));
+        t.spanners.forEach((s) => (s.id = uid('s')));
         t.dynamics.forEach((d) => (d.id = uid('d')));
       }
       p.flows.splice(p.flows.indexOf(src) + 1, 0, copy);
@@ -1337,18 +1442,18 @@ export const cmd = {
 
   /* history & files */
   undo() {
-    set((s) => (s.past.length ? { project: s.past[s.past.length - 1], past: s.past.slice(0, -1), future: [s.project, ...s.future], sel: [], selDyn: null, lastInput: null } : s));
+    set((s) => (s.past.length ? { project: s.past[s.past.length - 1], past: s.past.slice(0, -1), future: [s.project, ...s.future], sel: [], selDyn: null, selSpan: null, lastInput: null } : s));
     fixRefs();
   },
   redo() {
-    set((s) => (s.future.length ? { project: s.future[0], future: s.future.slice(1), past: [...s.past, s.project], sel: [], selDyn: null, lastInput: null } : s));
+    set((s) => (s.future.length ? { project: s.future[0], future: s.future.slice(1), past: [...s.past, s.project], sel: [], selDyn: null, selSpan: null, lastInput: null } : s));
     fixRefs();
   },
   load(project: Project) {
     if (get().recording) finishRecording();
     set({ loop: null });
     audio.stop();
-    set({ project, past: [], future: [], layoutId: project.layouts[0].id, flowId: project.flows[0].id, sel: [], selDyn: null, caret: null, spot: null, playing: false, playPos: null });
+    set({ project, past: [], future: [], layoutId: project.layouts[0].id, flowId: project.flows[0].id, sel: [], selDyn: null, selSpan: null, caret: null, spot: null, playing: false, playPos: null });
   },
   newProject(kind: 'blank' | 'demo' | 'quiet' | 'twopage' | 'harmony' | 'lullaby') {
     const make = { blank: blankProject, demo: demoProject, quiet: quietPianoProject, twopage: twoPagePianoProject, harmony: harmonyExampleProject, lullaby: lullabyStudyProject }[kind];
@@ -1385,7 +1490,7 @@ export const cmd = {
     const beatSec = (beat / TPQ) * (60 / bpm);
     const click = audio.metronome(beatSec, bar.meter.num, bar.meter.num);
     rec = { flowId: a.flowId, staffKey: a.staffKey, start, t0: click.t0, tickMs: (beatSec * 1000) / beat, notes: [], stop: click.stop, raf: 0 };
-    set({ recording: 'count', mode: 'write', caret: { ...a, pos: start }, sel: [], selDyn: null, spot: null, lastInput: null, playPos: start });
+    set({ recording: 'count', mode: 'write', caret: { ...a, pos: start }, sel: [], selDyn: null, selSpan: null, spot: null, lastInput: null, playPos: start });
     const frame = () => {
       if (!rec) return;
       const pos = rec.start + (performance.now() - rec.t0) / rec.tickMs;

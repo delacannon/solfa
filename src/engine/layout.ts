@@ -4,7 +4,6 @@ import {
   Articulation,
   BarlineType,
   Beam,
-  Curve,
   Dot,
   Formatter,
   Fraction,
@@ -25,6 +24,8 @@ import { barMap, type BarInfo } from '../model/time';
 import { baseClef, clefAt, plainClef, staffShift, toWritten, writtenFifths } from '../model/transpose';
 import { staffKey, val, type Artic, type Clef, type Flow, type Instrument, type Interval, type Layout, type NoteEvent, type PageSize, type Project } from '../model/types';
 import { VEX_DUR, notateStaff, type Token } from './notate';
+import { drawSpanners, type SpanGeo } from './spanners';
+import { ottavaAt } from '../model/spanners';
 
 /* ───────────────────────── plan ───────────────────────── */
 
@@ -285,6 +286,11 @@ export interface TokenGeo {
   w: number;
   h: number;
   page: number;
+  /** stem direction of a note (undefined for rests and whole notes without a stem) */
+  up?: boolean;
+  /** highest and lowest notehead centre */
+  headTop?: number;
+  headBottom?: number;
 }
 
 export interface BarGeo {
@@ -312,6 +318,8 @@ export interface BarGeo {
 
 export interface Geometry {
   bars: BarGeo[];
+  /** drawn pieces of slurs, hairpins and other lines */
+  spans: SpanGeo[];
 }
 
 export function barGeoAt(geo: Geometry, flowId: string, key: string, pos: number): BarGeo | undefined {
@@ -409,7 +417,7 @@ function tempoMark(svg: SVGSVGElement, x: number, y: number, label: string | und
 
 export function drawPage(plan: Plan, project: Project, pageIdx: number, host: HTMLElement): Geometry {
   host.innerHTML = '';
-  const geo: Geometry = { bars: [] };
+  const geo: Geometry = { bars: [], spans: [] };
   const page = plan.pages[pageIdx];
   if (!page) return geo;
   const renderer = new Renderer(host as HTMLDivElement, Renderer.Backends.SVG);
@@ -543,7 +551,12 @@ export function drawPage(plan: Plan, project: Project, pageIdx: number, host: HT
             note = new StaveNote({ keys: [!multi ? 'b/4' : stem > 0 ? 'f/5' : 'e/4'], duration: dur, alignCenter: !!tok.fullBar });
           } else {
             const clef = plainClef(clefs[si]);
-            const keys = sortPitches(ev.pitches).map((p) => vexKey(toWritten(p, shifts[si], info.fifths)));
+            // an octave line moves what is written, never what sounds
+            const ott = ottavaAt(tracks[si], tok.pos);
+            const keys = sortPitches(ev.pitches).map((p) => {
+              const w = toWritten(p, shifts[si], info.fifths);
+              return vexKey(ott ? { ...w, octave: w.octave - ott } : w);
+            });
             note = new StaveNote(stem ? { keys, duration: dur, clef, stemDirection: stem } : { keys, duration: dur, clef, autoStem: true });
             note.setAttribute('id', `${ev.id}_${tok.pos}`);
             const up = note.getStemDirection() > 0;
@@ -641,7 +654,9 @@ export function drawPage(plan: Plan, project: Project, pageIdx: number, host: HT
         // geometry
         const tokens: TokenGeo[] = made[si].map(({ note, tok }) => {
           const bb = note.getBoundingBox();
+          const ys = tok.rest ? [] : note.getYs();
           return {
+            ...(tok.rest ? {} : { up: note.getStemDirection() > 0, headTop: Math.min(...ys), headBottom: Math.max(...ys) }),
             evId: tok.evId,
             flowId: flow.id,
             staffKey: r.key,
@@ -704,25 +719,22 @@ export function drawPage(plan: Plan, project: Project, pageIdx: number, host: HT
     // dangling ties continue on the next system
     pendingTie.forEach((n) => new StaveTie({ firstNote: n, lastNote: null }).setContext(ctx).draw());
 
-    // slurs
-    refs.forEach((_, si) => {
-      const evm = evMaps[si];
-      for (const sl of tracks[si]?.slurs ?? []) {
-        const a = evm.get(sl.from);
-        const b = evm.get(sl.to);
-        if (!a || !b) continue;
-        const inside = sysNotes[si].filter((n) => n.ev.pos >= a.pos && n.ev.pos <= b.pos && (n.ev.voice ?? 0) === (a.voice ?? 0));
-        if (inside.length < 2) continue;
-        const first = inside[0].note;
-        const last = inside[inside.length - 1].note;
-        const up = inside.filter((n) => n.note.getStemDirection() > 0).length >= inside.length / 2;
-        try {
-          new Curve(first, last, { invert: !up, position: up ? 2 : 1, positionEnd: up ? 2 : 1, cps: [{ x: 0, y: 12 }, { x: 0, y: 12 }] })
-            .setContext(ctx)
-            .draw();
-        } catch {
-          /* a slur must never break the page */
-        }
+    // slurs, hairpins, octave lines and the other spanners: drawn from the geometry, not by the glyph renderer
+    refs.forEach((r, si) => {
+      const bars = geo.bars.filter((b) => b.page === pageIdx && b.flowId === flow.id && b.staffKey === r.key && b.sysTop === sys.y).sort((a, b) => a.x - b.x);
+      const at = (pos: number) => {
+        const bar = bars.find((b) => pos >= b.start && pos < b.start + b.len) ?? bars[bars.length - 1];
+        return xAt(bar, pos);
+      };
+      // the instrument's bottom staff in this system, and the lowest ink on it
+      const lowKey = refs[si + r.nStaves - 1 - r.staff]?.key;
+      const low = r.nStaves > 1 ? geo.bars.filter((b) => b.page === pageIdx && b.flowId === flow.id && b.staffKey === lowKey && b.sysTop === sys.y) : [];
+      const floor = low.length ? Math.max(low[0].bottom + 8, ...low.flatMap((b) => b.tokens.map((t) => t.y + t.h))) : undefined;
+      try {
+        drawSpanners(svg, { flowId: flow.id, staffKey: r.key, page: pageIdx, bars, xAt: at, floor }, tracks[si], geo.spans);
+      } catch (err) {
+        /* a line must never break the page */
+        console.error(err);
       }
     });
 

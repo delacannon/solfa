@@ -3,7 +3,8 @@ import { instrument } from '../model/instruments';
 import { STEP_NAMES, sortPitches } from '../model/pitch';
 import { barMap, gcd } from '../model/time';
 import { clefAt } from '../model/transpose';
-import { TPQ, VOICES, val, type Clef, type Flow, type Pitch, type Project, type Tuplet } from '../model/types';
+import { spanNotes } from '../model/spanners';
+import { TPQ, VOICES, val, type Clef, type Flow, type Pitch, type Project, type Spanner, type Tuplet } from '../model/types';
 
 const TYPE: Record<number, string> = Object.fromEntries(
   ([[1, 'whole'], [2, 'half'], [4, 'quarter'], [8, 'eighth'], [16, '16th'], [32, '32nd'], [64, '64th'], [128, '128th']] as const).map(([n, name]) => [val(n), name]),
@@ -21,6 +22,7 @@ export function toMusicXml(project: Project, flow: Flow): string {
   for (const pl of project.players)
     instrument(pl.instrumentId).staves.forEach((_, si) => {
       for (const b of bars) for (const t of notateStaff(flow.tracks[`${pl.id}:${si}`], b.start, b.len, b.meter, b.lead)) unit = gcd(unit, t.dur);
+      for (const sp of flow.tracks[`${pl.id}:${si}`]?.spanners ?? []) unit = gcd(gcd(unit, sp.from), sp.to);
     });
   const ticks = (n: number) => Math.round(n / unit);
   const x: string[] = [
@@ -68,6 +70,36 @@ export function toMusicXml(project: Project, flow: Flow): string {
         const tuplets = new Map((tr?.tuplets ?? []).map((t) => [t.id, t]));
         const staff = ins.staves.length > 1 ? `<staff>${si + 1}</staff>` : '';
         const all = notateStaff(tr, b.start, b.len, b.meter, b.lead);
+        const spanDirs = directions(tr?.spanners ?? [], b.start, b.start + b.len, si + 1);
+        const dirAt = (from: number, to: number, at: number) =>
+          spanDirs
+            .filter((d) => d.pos >= from && d.pos < to)
+            .map((d) => d.xml.replace('<staff>', d.pos > at ? `<offset>${ticks(d.pos - at)}</offset><staff>` : '<staff>'));
+        // note-attached lines: which notes start and stop each one
+        const marksOf = (evId: string, first: boolean, last: boolean) => {
+          let slur = '';
+          let orn = '';
+          let gl = '';
+          (tr?.spanners ?? []).forEach((sp, n) => {
+            if (sp.kind !== 'slur' && sp.kind !== 'gliss' && sp.kind !== 'trill') return;
+            const ns = spanNotes(tr, sp);
+            if (!ns.length) return;
+            const num = (n % 6) + 1;
+            const isStart = first && ns[0].id === evId;
+            const isStop = last && ns[ns.length - 1].id === evId;
+            if (sp.kind === 'slur') {
+              if (isStart) slur += `<slur type="start" number="${num}"/>`;
+              else if (isStop) slur += `<slur type="stop" number="${num}"/>`;
+            } else if (sp.kind === 'gliss') {
+              if (isStart) gl += `<glissando type="start" line-type="solid" number="${num}">gliss.</glissando>`;
+              else if (isStop && ns[0].id !== evId) gl += `<glissando type="stop" number="${num}"/>`;
+            } else {
+              if (isStart) orn += `<trill-mark/><wavy-line type="start" number="${num}"/>`;
+              if (isStop) orn += `<wavy-line type="stop" number="${num}"/>`;
+            }
+          });
+          return `${slur}${gl}${orn ? `<ornaments>${orn}</ornaments>` : ''}`;
+        };
         const voices = [...new Set(all.map((t) => t.voice))].sort((p, q) => p - q);
         for (const v of voices) {
           const toks = all.filter((t) => t.voice === v);
@@ -75,6 +107,7 @@ export function toMusicXml(project: Project, flow: Flow): string {
           if (cursor > 0) x.push(`<backup><duration>${ticks(cursor)}</duration></backup>`);
           cursor = 0;
           toks.forEach((t: Token, ti) => {
+            if (v === voices[0]) x.push(...dirAt(ti === 0 ? Math.min(t.pos, b.start) : t.pos, t.pos + t.dur, t.pos));
             if (v === voices[0])
               for (const d of tr?.dynamics ?? [])
                 if (d.pos >= t.pos && d.pos < t.pos + t.dur)
@@ -111,23 +144,14 @@ export function toMusicXml(project: Project, flow: Flow): string {
               const tied = `${t.tiePrev ? '<tied type="stop"/>' : ''}${t.tieNext ? '<tied type="start"/>' : ''}`;
               const art = t.first && k === 0 ? (ev.artics ?? []).filter((a) => a !== 'fermata').map((a) => `<${a === 'marcato' ? 'strong-accent' : a}/>`).join('') : '';
               const ferm = t.first && k === 0 && ev.artics?.includes('fermata') ? '<fermata/>' : '';
-              const slurs =
-                k === 0
-                  ? (tr?.slurs ?? [])
-                      .map((sl, n) =>
-                        sl.from === ev.id && t.first
-                          ? `<slur type="start" number="${(n % 6) + 1}"/>`
-                          : sl.to === ev.id && !t.tieNext
-                            ? `<slur type="stop" number="${(n % 6) + 1}"/>`
-                            : '',
-                      )
-                      .join('')
-                  : '';
+              const slurs = k === 0 ? marksOf(ev.id, t.first, !t.tieNext) : '';
               const marks = `${tied}${slurs}${k === 0 ? bracket : ''}${art ? `<articulations>${art}</articulations>` : ''}${ferm}`;
               const lyric = ev.lyric && t.first && k === 0 ? `<lyric><syllabic>single</syllabic><text>${esc(ev.lyric)}</text></lyric>` : '';
               x.push(`<note>${k ? '<chord/>' : ''}${pitchXml(p)}${tail}${ties}${voice}${kind}${staff}${marks ? `<notations>${marks}</notations>` : ''}${lyric}</note>`);
             });
           });
+          // lines that end on the barline
+          if (v === voices[0]) x.push(...dirAt(b.start + b.len, b.start + b.len + 1, b.start + b.len));
         }
       });
       if (rep?.end) x.push('<barline location="right"><bar-style>light-heavy</bar-style><repeat direction="backward"/></barline>');
@@ -137,6 +161,35 @@ export function toMusicXml(project: Project, flow: Flow): string {
   });
   x.push('</score-partwise>');
   return x.filter(Boolean).join('\n');
+}
+
+/** Directions for the position-based lines of one staff that start or stop inside a bar. */
+function directions(spans: Spanner[], barStart: number, barEnd: number, staff: number): { pos: number; xml: string }[] {
+  const out: { pos: number; xml: string }[] = [];
+  const dir = (pos: number, place: 'above' | 'below', type: string) =>
+    out.push({ pos, xml: `<direction placement="${place}"><direction-type>${type}</direction-type><staff>${staff}</staff></direction>` });
+  spans.forEach((sp, n) => {
+    const num = (n % 6) + 1;
+    const starts = sp.from >= barStart && sp.from < barEnd;
+    const stops = sp.to > barStart && sp.to <= barEnd;
+    if (sp.kind === 'hairpin') {
+      if (starts) dir(sp.from, 'below', `<wedge type="${sp.cresc ? 'crescendo' : 'diminuendo'}" number="${num}"${sp.niente ? ' niente="yes"' : ''}/>`);
+      if (stops) dir(sp.to, 'below', `<wedge type="stop" number="${num}"/>`);
+    } else if (sp.kind === 'ottava') {
+      const o = sp.octaves ?? 1;
+      const size = Math.abs(o) === 2 ? 15 : 8;
+      if (starts) dir(sp.from, o > 0 ? 'above' : 'below', `<octave-shift type="${o > 0 ? 'down' : 'up'}" size="${size}" number="${num}"/>`);
+      if (stops) dir(sp.to, o > 0 ? 'above' : 'below', `<octave-shift type="stop" size="${size}" number="${num}"/>`);
+    } else if (sp.kind === 'pedal') {
+      if (starts) dir(sp.from, 'below', '<pedal type="start" line="yes"/>');
+      if (stops) dir(sp.to, 'below', '<pedal type="stop" line="yes"/>');
+    } else if (sp.kind === 'line') {
+      const words = sp.text ? `<words>${esc(sp.text)}</words></direction-type><direction-type>` : '';
+      if (starts) dir(sp.from, 'above', `${words}<bracket type="start" number="${num}" line-end="none" line-type="${sp.dashed ? 'dashed' : 'solid'}"/>`);
+      if (stops) dir(sp.to, 'above', `<bracket type="stop" number="${num}" line-end="down"/>`);
+    }
+  });
+  return out.sort((a, b) => a.pos - b.pos);
 }
 
 const pitchXml = (p: Pitch) => `<pitch><step>${STEP_NAMES[p.step]}</step>${p.alter ? `<alter>${p.alter}</alter>` : ''}<octave>${p.octave}</octave></pitch>`;

@@ -12,8 +12,10 @@ import {
   type Pitch,
   type Player,
   type Project,
+  type Spanner,
   type Track,
 } from './types';
+import { overNotes } from './spanners';
 
 let counter = 0;
 export const uid = (prefix: string) =>
@@ -32,7 +34,9 @@ export const defaultOpts = (part = false): LayoutOptions => ({
   ...(part ? { transposed: true } : {}),
 });
 
-export const emptyTrack = (): Track => ({ events: [], dynamics: [], slurs: [] });
+export const emptyTrack = (): Track => ({ events: [], dynamics: [], spanners: [] });
+
+const slur = (evs: NoteEvent[], a: number, b: number): Spanner => ({ id: uid('s'), kind: 'slur', ...overNotes(evs[a], evs[b]) });
 
 export function newPlayer(instrumentId: string, existing: Player[]): Player {
   const ins = instrument(instrumentId);
@@ -83,7 +87,7 @@ export function blankProject(): Project {
   const players = [newPlayer('piano', [])];
   return {
     format: 'solfa',
-    version: 2,
+    version: 3,
     title: 'Untitled',
     subtitle: '',
     composer: '',
@@ -139,10 +143,7 @@ export function demoProject(): Project {
     { id: uid('d'), pos: 0, text: 'mp' },
     { id: uid('d'), pos: 4 * WHOLE, text: 'mf' },
   ];
-  fl.slurs = [
-    { id: uid('s'), from: fl.events[6].id, to: fl.events[11].id },
-    { id: uid('s'), from: fl.events[20].id, to: fl.events[25].id },
-  ];
+  fl.spanners = [slur(fl.events, 6, 11), slur(fl.events, 20, 25)];
   fl.events[fl.events.length - 1].artics = ['fermata'];
 
   const rh = flow.tracks[staffKey(piano.id, 0)];
@@ -157,7 +158,7 @@ export function demoProject(): Project {
 
   return {
     format: 'solfa',
-    version: 2,
+    version: 3,
     title: 'Morning Sketch',
     subtitle: 'for flute and piano',
     composer: 'Solfa demo',
@@ -185,10 +186,7 @@ export function quietPianoProject(): Project {
     { id: uid('d'), pos: TPQ, text: 'pp' },
     { id: uid('d'), pos: 4 * WHOLE + TPQ, text: 'mp' },
   ];
-  rh.slurs = [
-    { id: uid('s'), from: rh.events[4].id, to: rh.events[7].id },
-    { id: uid('s'), from: rh.events[10].id, to: rh.events[12].id },
-  ];
+  rh.spanners = [slur(rh.events, 4, 7), slur(rh.events, 10, 12)];
   rh.events[rh.events.length - 1].artics = ['fermata'];
 
   const lh = flow.tracks[staffKey(piano.id, 1)];
@@ -199,7 +197,7 @@ export function quietPianoProject(): Project {
 
   return {
     format: 'solfa',
-    version: 2,
+    version: 3,
     title: 'Untitled Nocturne',
     subtitle: 'for piano',
     composer: '',
@@ -280,7 +278,7 @@ export function twoPagePianoProject(): Project {
 
   return {
     format: 'solfa',
-    version: 2,
+    version: 3,
     title: 'Still Water, Slow Light',
     subtitle: 'for piano',
     composer: '',
@@ -350,7 +348,7 @@ export function harmonyExampleProject(): Project {
 
   return {
     format: 'solfa',
-    version: 2,
+    version: 3,
     title: 'Nichijou progression',
     subtitle: 'secondary ii–V chords — transcribed example',
     composer: '',
@@ -400,7 +398,7 @@ export function lullabyStudyProject(): Project {
 
   return {
     format: 'solfa',
-    version: 2,
+    version: 3,
     title: 'Lullaby changes',
     subtitle: 'chord study — add your melody in the right hand',
     composer: '',

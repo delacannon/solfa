@@ -1,7 +1,7 @@
 import { TPQ, TPQ_V1, type Project } from './types';
 
 /** Current project file version. */
-export const VERSION = 2;
+export const VERSION = 3;
 
 type Any = Record<string, unknown>;
 const list = (x: unknown): Any[] => (Array.isArray(x) ? (x as Any[]) : []);
@@ -22,6 +22,24 @@ function v1to2(p: Any) {
   p.version = 2;
 }
 
+/** Version 3 holds slurs (note ids) as position-based spanners, with the other lines. */
+function v2to3(p: Any) {
+  for (const f of list(p.flows))
+    for (const t of Object.values((f.tracks ?? {}) as Record<string, Any>)) {
+      const evs = new Map(list(t.events).map((e) => [e.id as string, e as { pos: number; dur: number; voice?: number }]));
+      const spans: Any[] = list(t.spanners);
+      for (const s of list(t.slurs)) {
+        const a = evs.get(s.from as string);
+        const b = evs.get(s.to as string);
+        if (!a || !b) continue;
+        spans.push({ id: s.id, kind: 'slur', from: Math.min(a.pos, b.pos), to: Math.max(a.pos + a.dur, b.pos + b.dur), ...(a.voice ? { voice: a.voice } : {}) });
+      }
+      t.spanners = spans;
+      delete t.slurs;
+    }
+  p.version = 3;
+}
+
 /**
  * Bring a project of any known version up to the current one, in place, and return it.
  * Files without a version are the first format.
@@ -31,6 +49,7 @@ export function migrateProject<T = Project>(project: T): T {
   if (!p || typeof p !== 'object') return project;
   const v = typeof p.version === 'number' ? p.version : 1;
   if (v < 2) v1to2(p);
+  if (v < 3) v2to3(p);
   return project;
 }
 

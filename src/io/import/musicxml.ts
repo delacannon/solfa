@@ -1,6 +1,6 @@
 import { STEP_NAMES, diatonic, fromDiatonic, midiOf } from '../../model/pitch';
 import { TPQ, type Artic, type Pitch } from '../../model/types';
-import { barStarts, bump, type RawNote, type RawPart, type RawScore, type RawTuplet } from './build';
+import { barStarts, bump, type RawNote, type RawPart, type RawScore, type RawSpan, type RawTuplet } from './build';
 import { clefOf, dig, kid, kids, num, parseXml, spell, str } from './xml';
 
 const ARTICS: Record<string, Artic> = { staccato: 'staccato', staccatissimo: 'staccato', accent: 'accent', tenuto: 'tenuto', 'strong-accent': 'marcato' };
@@ -78,7 +78,11 @@ export function parseMusicXml(src: string): RawScore {
 
   partEls.forEach((partEl, pi) => {
     const sp = names.get(partEl.getAttribute('id') ?? '');
-    const part: RawPart = { name: clean(str(sp, 'part-name')), abbr: clean(str(sp, 'part-abbreviation')), clefs: [], notes: [], dynamics: [], slurs: [], tuplets: [], clefChanges: [] };
+    const part: RawPart = { name: clean(str(sp, 'part-name')), abbr: clean(str(sp, 'part-abbreviation')), clefs: [], notes: [], dynamics: [], slurs: [], tuplets: [], clefChanges: [], spans: [], noteSpans: [] };
+    /** lines still open, by kind, staff and number */
+    const openSpans = new Map<string, RawSpan>();
+    const openGliss = new Map<string, RawNote>();
+    const openTrill = new Map<string, RawNote>();
     const measures = kids(partEl, 'measure');
     let div = 1;
     let transpose: Transpose | null = null;
@@ -131,6 +135,41 @@ export function parseMusicXml(src: string): RawScore {
           case 'direction': {
             const types = kids(el, 'direction-type');
             const staff = (num(el, 'staff') ?? 1) - 1;
+            const at = base + cur + ((num(el, 'offset') ?? 0) * TPQ) / div;
+            const words0 = types.map((t) => str(t, 'words')).filter(Boolean).join(' ');
+            const line = (kind: RawSpan['kind'], key: string, type: string | null, props: Partial<RawSpan>) => {
+              const id = `${kind}:${staff}:${key}`;
+              const was = openSpans.get(id);
+              if (was && (type === 'stop' || type === 'change')) {
+                was.to = at;
+                if (was.to > was.from) part.spans!.push(was);
+                openSpans.delete(id);
+              }
+              if (type !== 'stop' && type !== 'continue') openSpans.set(id, { staff, kind, from: at, to: at, ...props });
+            };
+            for (const t of types) {
+              for (const w of kids(t, 'wedge')) {
+                const type = w.getAttribute('type');
+                const props: Partial<RawSpan> = { cresc: type === 'crescendo', ...(w.getAttribute('niente') === 'yes' ? { niente: true } : {}) };
+                line('hairpin', w.getAttribute('number') ?? '1', type === 'stop' ? 'stop' : 'start', props);
+              }
+              for (const o of kids(t, 'octave-shift')) {
+                const type = o.getAttribute('type');
+                const size = Number(o.getAttribute('size') ?? 8) >= 15 ? 2 : 1;
+                line('ottava', o.getAttribute('number') ?? '1', type === 'stop' ? 'stop' : type === 'continue' ? 'continue' : 'start', { octaves: type === 'up' ? -size : size });
+              }
+              for (const pd of kids(t, 'pedal')) {
+                const type = pd.getAttribute('type');
+                if (type === 'start' || type === 'stop' || type === 'change') line('pedal', '1', type, {});
+              }
+              for (const br of kids(t, 'bracket')) {
+                const type = br.getAttribute('type');
+                line('line', br.getAttribute('number') ?? '1', type === 'stop' ? 'stop' : type === 'continue' ? 'continue' : 'start', {
+                  ...(words0 ? { text: words0 } : {}),
+                  ...(br.getAttribute('line-type') === 'dashed' ? { dashed: true } : {}),
+                });
+              }
+            }
             for (const t of types)
               for (const d of kid(t, 'dynamics')?.children ?? [])
                 if (DYNAMIC.test(d.tagName)) part.dynamics.push({ staff, pos: base + cur, text: d.tagName });
@@ -218,6 +257,29 @@ export function parseMusicXml(src: string): RawScore {
             for (const n of nota) {
               for (const a of kid(n, 'articulations')?.children ?? []) if (ARTICS[a.tagName]) artics.push(ARTICS[a.tagName]);
               if (kid(n, 'fermata')) artics.push('fermata');
+              for (const gl of [...kids(n, 'glissando'), ...kids(n, 'slide')]) {
+                const id = gl.getAttribute('number') ?? '1';
+                const from = openGliss.get(id);
+                if (gl.getAttribute('type') === 'start') openGliss.set(id, note);
+                else if (from) {
+                  part.noteSpans!.push({ kind: 'gliss', from, to: note });
+                  openGliss.delete(id);
+                }
+              }
+              for (const orn of kids(n, 'ornaments')) {
+                const waves = kids(orn, 'wavy-line');
+                const id = waves[0]?.getAttribute('number') ?? '1';
+                const begins = waves.some((w) => w.getAttribute('type') === 'start');
+                const stop = waves.find((w) => w.getAttribute('type') === 'stop');
+                if (kid(orn, 'trill-mark') && !begins && !stop) part.noteSpans!.push({ kind: 'trill', from: note, to: note });
+                if (begins) openTrill.set(id, note);
+                if (stop) {
+                  const sid = stop.getAttribute('number') ?? '1';
+                  const from = openTrill.get(sid);
+                  if (from) part.noteSpans!.push({ kind: 'trill', from, to: note });
+                  openTrill.delete(sid);
+                }
+              }
               for (const s of kids(n, 'slur')) {
                 const id = s.getAttribute('number') ?? '1';
                 const from = open.get(id);

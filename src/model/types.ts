@@ -59,16 +59,37 @@ export interface Dynamic {
   text: string;
 }
 
-export interface Slur {
+/** Lines that run over a stretch of music. */
+export type SpanKind = 'slur' | 'hairpin' | 'ottava' | 'pedal' | 'trill' | 'gliss' | 'line';
+/** Kinds drawn from one note to another of a voice; the others run between positions. */
+export const NOTE_SPANS: ReadonlySet<SpanKind> = new Set(['slur', 'gliss', 'trill']);
+
+/**
+ * A line over a stretch of one staff, held by position so editing the notes never orphans it:
+ * `from` is where it starts, `to` (exclusive) where it ends. Note-attached kinds (slur, gliss,
+ * trill) resolve to the first and last note of `voice` inside the range each time they are drawn.
+ */
+export interface Spanner {
   id: string;
-  from: string;
-  to: string;
+  kind: SpanKind;
+  from: number;
+  to: number;
+  voice?: number;
+  /** hairpin: crescendo (opening) or diminuendo */
+  cresc?: boolean;
+  /** hairpin: from or to nothing (a small circle at the point) */
+  niente?: boolean;
+  /** ottava: octaves the music sounds away from where it is written: 1 = 8va, 2 = 15ma, -1 = 8vb, -2 = 15mb */
+  octaves?: number;
+  /** line: text at its start; dashed or solid */
+  text?: string;
+  dashed?: boolean;
 }
 
 export interface Track {
   events: NoteEvent[];
   dynamics: Dynamic[];
-  slurs: Slur[];
+  spanners: Spanner[];
   tuplets?: Tuplet[];
   /** clef changes at barlines; before the first one the instrument's own clef applies */
   clefs?: ClefChange[];
@@ -197,7 +218,7 @@ export interface Layout {
 
 export interface Project {
   format: 'solfa';
-  version: 2;
+  version: 3;
   title: string;
   subtitle: string;
   composer: string;

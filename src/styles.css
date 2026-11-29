@@ -559,6 +559,40 @@ button:disabled {
   stroke: var(--accent-ink) !important;
 }
 
+/* spanners: strokes stay strokes when selected, the click box stays invisible */
+.page-ink .span {
+  cursor: pointer;
+}
+.page:not(.live) .span {
+  cursor: default;
+}
+.page-ink .sel path.st,
+.page-ink .sel circle.st {
+  fill: none !important;
+}
+.page-ink .sel rect.hit,
+.page-ink rect.hit {
+  fill: transparent !important;
+  stroke: none !important;
+}
+.page-ink text.t-ottava,
+.page-ink text.t-line,
+.page-ink text.t-gliss {
+  font-family: 'Academico', serif;
+  font-style: italic;
+  font-weight: bold;
+  font-size: 15px;
+}
+.page-ink text.t-gliss {
+  font-weight: normal;
+  font-size: 11px;
+}
+.page-ink text.t-pedal,
+.page-ink text.t-trill {
+  font-family: 'Bravura';
+  font-size: 36px;
+}
+
 .guide {
   fill: none;
   stroke: #3b82a6;

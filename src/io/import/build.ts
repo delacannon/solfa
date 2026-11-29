@@ -2,6 +2,7 @@ import { newFlow, newPlayer, partLayout, scoreLayout, uid } from '../../model/fa
 import { INSTRUMENTS, instrument } from '../../model/instruments';
 import { midiOf } from '../../model/pitch';
 import { barAt, barLen, barMap } from '../../model/time';
+import { overNotes, pruneSpanners } from '../../model/spanners';
 import {
   GRID,
   VOICES,
@@ -14,6 +15,7 @@ import {
   type Pitch,
   type Player,
   type Project,
+  type SpanKind,
   type TempoChange,
   type Track,
   type Tuplet,
@@ -44,6 +46,19 @@ export interface RawTuplet {
   normal: number;
 }
 
+/** A position-based line as the file states it (ticks from the start of the flow). */
+export interface RawSpan {
+  staff: number;
+  kind: 'hairpin' | 'ottava' | 'pedal' | 'line' | 'trill';
+  from: number;
+  to: number;
+  cresc?: boolean;
+  niente?: boolean;
+  octaves?: number;
+  text?: string;
+  dashed?: boolean;
+}
+
 export interface RawPart {
   name: string;
   abbr: string;
@@ -51,6 +66,10 @@ export interface RawPart {
   notes: RawNote[];
   dynamics: { staff: number; pos: number; text: string }[];
   slurs: [RawNote, RawNote][];
+  /** glissandos and trills, from note to note */
+  noteSpans?: { kind: 'gliss' | 'trill'; from: RawNote; to: RawNote }[];
+  /** hairpins, octave lines, pedal and plain lines, between positions */
+  spans?: RawSpan[];
   tuplets?: RawTuplet[];
   /** clef changes after the start, at barlines */
   clefChanges?: { staff: number; bar: number; clef: Clef }[];
@@ -312,17 +331,30 @@ export function buildProject(raw: RawScore): Imported {
         seen.add(pos);
         track.dynamics.push({ id: uid('d'), pos, text: d.text });
       }
-      for (const [a, b] of part.slurs) {
+      const noteSpan = (kind: SpanKind, a: RawNote, b: RawNote, needTwo: boolean) => {
         const from = made.get(a);
         const to = made.get(b);
-        if (a.staff === si && b.staff === si && from && to && from !== to) track.slurs.push({ id: uid('s'), from: from.id, to: to.id });
+        if (a.staff !== si || b.staff !== si || !from || !to || (needTwo && from === to)) return;
+        const [x, y] = from.pos <= to.pos ? [from, to] : [to, from];
+        track.spanners.push({ id: uid('s'), kind, ...overNotes(x, y), ...(x.voice ? { voice: x.voice } : {}) });
+      };
+      for (const [a, b] of part.slurs) noteSpan('slur', a, b, true);
+      for (const n of part.noteSpans ?? []) noteSpan(n.kind, n.from, n.to, n.kind === 'gliss');
+      for (const r of part.spans ?? []) {
+        if (r.staff !== si) continue;
+        const { staff: _, ...rest } = r;
+        const from = Math.max(0, snap(r.from));
+        const to = snap(r.to);
+        if (to <= from) continue;
+        track.spanners.push({ id: uid('s'), ...rest, from, to });
       }
+      pruneSpanners(track);
     }
   });
 
   const project: Project = {
     format: 'solfa',
-    version: 2,
+    version: 3,
     title: raw.title || 'Imported score',
     subtitle: '',
     composer: raw.composer,

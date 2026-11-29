@@ -14,6 +14,7 @@ import { toMidi } from '../midi';
 import { toMusicXml } from '../musicxml';
 import { clefAt, staffShift, toConcert, toWritten, writtenFifths } from '../../model/transpose';
 import { buildProject } from './build';
+import { overNotes } from '../../model/spanners';
 import { importBytes } from './index';
 import { parseMscx } from './mscx';
 import { parseMusicXml } from './musicxml';
@@ -24,11 +25,10 @@ function content(p: Project, f: Flow) {
   return p.players.map((pl) =>
     instrument(pl.instrumentId).staves.map((_, si) => {
       const t = f.tracks[`${pl.id}:${si}`];
-      const at = new Map(t.events.map((e) => [e.id, e.pos]));
       return {
         events: t.events.map((e) => [u(e.pos), u(e.dur), e.pitches.map((x) => `${x.step}/${x.alter}/${x.octave}`).sort(), e.artics ?? [], e.lyric ?? '']),
         dynamics: t.dynamics.map((d) => [u(d.pos), d.text]).sort(),
-        slurs: t.slurs.map((s) => [at.get(s.from), at.get(s.to)]).sort(),
+        spanners: t.spanners.map((s) => [s.kind, s.from, s.to, s.voice ?? 0, s.cresc ?? null, s.octaves ?? null, s.text ?? null]).sort(),
       };
     }),
   );
@@ -128,7 +128,7 @@ describe('MusicXML import', () => {
       { id: 'd', pos: 0, dur: T(384), pitches: [{ step: 0, alter: 0, octave: 4 }], voice: 1 },
     ];
     t.tuplets = [{ id: 't', pos: 0, span: T(96), voice: 0, actual: 3, normal: 2 }];
-    t.slurs = [];
+    t.spanners = [];
     t.dynamics = [];
     const { project, notes } = buildProject(parseMusicXml(toMusicXml(src, f)));
     const back = project.flows[0].tracks[`${project.players[0].id}:0`];
@@ -160,7 +160,7 @@ describe('MusicXML import', () => {
       { id: 'c', pos: 4 * q, span: 2 * q, voice: 0, actual: 5, normal: 4 },
       { id: 'd', pos: 4 * q, span: 2 * unit, voice: 0, actual: 3, normal: 2 },
     ];
-    t.slurs = [];
+    t.spanners = [];
     t.dynamics = [];
     const xml = toMusicXml(src, f);
     expect(xml).toContain('<actual-notes>15</actual-notes><normal-notes>8</normal-notes>');
@@ -169,6 +169,29 @@ describe('MusicXML import', () => {
     expect(notes).toEqual([]);
     expect(back.events.map((e) => [e.pos, e.dur])).toEqual(t.events.map((e) => [e.pos, e.dur]));
     const shape = (x: typeof t) => (x.tuplets ?? []).map((r) => [r.pos, r.span, r.actual, r.normal]).sort((a, b) => a[0] - b[0] || b[1] - a[1]);
+    expect(shape(back)).toEqual(shape(t));
+  });
+
+  it('round-trips hairpins, octave lines, pedal, trills, glissandos and lines', () => {
+    const src = demoProject();
+    const f = src.flows[0];
+    const t = f.tracks[`${src.players[0].id}:0`];
+    const q = TPQ;
+    t.spanners = [
+      { id: 'h', kind: 'hairpin', cresc: true, from: 0, to: 3 * q },
+      { id: 'd', kind: 'hairpin', cresc: false, niente: true, from: 4 * q, to: 8 * q },
+      { id: 'o', kind: 'ottava', octaves: 1, from: 8 * q, to: 12 * q },
+      { id: 'b', kind: 'ottava', octaves: -2, from: 12 * q, to: 14 * q },
+      { id: 'p', kind: 'pedal', from: 0, to: 6 * q },
+      { id: 'l', kind: 'line', text: 'rit.', dashed: true, from: 16 * q, to: 20 * q },
+      { id: 's', kind: 'slur', ...overNotes(t.events[0], t.events[2]) },
+      { id: 'g', kind: 'gliss', ...overNotes(t.events[3], t.events[4]) },
+      { id: 'tr', kind: 'trill', ...overNotes(t.events[5], t.events[5]) },
+    ];
+    const { project, notes } = buildProject(parseMusicXml(toMusicXml(src, f)));
+    expect(notes).toEqual([]);
+    const back = project.flows[0].tracks[`${project.players[0].id}:0`];
+    const shape = (x: typeof t) => x.spanners.map(({ id: _, ...rest }) => rest).sort((a, b) => a.from - b.from || a.kind.localeCompare(b.kind));
     expect(shape(back)).toEqual(shape(t));
   });
 
@@ -214,6 +237,30 @@ describe('MuseScore import', () => {
       [480, 96, [41], undefined],
     ]);
     expect(lh.events[1].pitches[0]).toEqual({ step: 3, alter: 1, octave: 3 });
+  });
+});
+
+describe('MuseScore lines', () => {
+  it('reads hairpins and octave lines', () => {
+    const xml = `<museScore version="4.20"><Score>
+      <Part><Staff id="1"/><trackName>Flute</trackName><Instrument id="flute"><longName>Flute</longName></Instrument></Part>
+      <Staff id="1"><Measure><voice>
+        <TimeSig><sigN>4</sigN><sigD>4</sigD></TimeSig>
+        <Spanner type="HairPin"><HairPin><subtype>0</subtype></HairPin><next><location><fractions>1/2</fractions></location></next></Spanner>
+        <Spanner type="Ottava"><Ottava><subtype>8va</subtype></Ottava><next><location><measures>1</measures></location></next></Spanner>
+        <Chord><durationType>quarter</durationType><Note><pitch>72</pitch><tpc>14</tpc></Note></Chord>
+        <Chord><durationType>quarter</durationType><Note><pitch>74</pitch><tpc>16</tpc></Note></Chord>
+        <Spanner type="HairPin"><prev><location><fractions>-1/2</fractions></location></prev></Spanner>
+        <Rest><durationType>half</durationType></Rest>
+        <Spanner type="Ottava"><prev><location><measures>-1</measures></location></prev></Spanner>
+      </voice></Measure></Staff>
+    </Score></museScore>`;
+    const { project } = buildProject(parseMscx(xml));
+    const t = Object.values(project.flows[0].tracks)[0];
+    expect(t.spanners.map((s) => [s.kind, u(s.from), u(s.to), s.cresc ?? null, s.octaves ?? null])).toEqual([
+      ['hairpin', 0, 192, true, null],
+      ['ottava', 0, 384, null, 1],
+    ]);
   });
 });
 
