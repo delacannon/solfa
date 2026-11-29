@@ -121,7 +121,7 @@ Pipeline: `project → bar map → notate (tokens per bar per staff) → horizon
   split at dotted-beat groups; syncopations only when they are an exact single value; rests align to their own
   size; empty bar = centred bar rest.
 - Spacing: per-bar rhythmic columns, width ∝ duration^0.55, padding for clef/key/meter; systems justified.
-- Glyph rendering by VexFlow 5 (MIT) with the Bravura SMuFL font (OFL). Text in Academico (OFL).
+- Own renderer: SMuFL glyphs from the vendored Bravura font (OFL) straight to SVG. Text in Academico (OFL).
 - Geometry map gives every notated token and bar a box in page units; UI overlays never touch engraving.
 
 ## 5. UX specification
@@ -152,7 +152,7 @@ src/
   ui/         shell, score view, mode panels, popover, palette, keyboard map
 ```
 
-- Stack: TypeScript (strict), React 19, Vite, zustand + immer, VexFlow 5, pnpm. No backend.
+- Stack: TypeScript (strict), React 19, Vite, zustand + immer, pnpm. No backend, no engraving library.
 - Commands are plain functions on the store → shared by keys, panels and palette.
 - Persistence: zustand `persist` middleware → `localStorage` key `solfa.state.v1` (debounced; project, last 40 undo / redo steps, layout, flow, mode, zoom, spread). Falls back to less history when storage is full. Project file stays versioned JSON (`format: "solfa", version: 1`).
 - Tests: Vitest on the pure layers (notation splitting, pitch, bar map).
@@ -161,11 +161,11 @@ src/
 
 1. Voices per staff, tuplets, grace notes, hairpins, chord symbols.
 2. Triplet detection in recording, irregular tuplets; galley view; transposed layouts.
-3. Own engraving renderer — **the default** (SMuFL glyphs straight to SVG, same geometry contract:
-   staves, clefs, keys with cancellation, meters, chords, accidentals + courtesy, ledger lines, beams
-   with conventional wide groups and secondaries, nested tuplet brackets, ties, graces, articulations,
-   lyrics under the ink, braces, repeats, spanners, multi-voice). VexFlow remains as a fallback behind
-   `?engine=vexflow` / the palette for one release. Next: skylines/collision avoidance, vertical
-   spacing from real ink, then remove VexFlow (the Bravura/Academico fonts stay).
+3. Own engraving renderer — **the only engine** (SMuFL glyphs straight to SVG: staves, clefs, keys
+   with cancellation, meters, chords, accidentals + courtesy, ledger lines, beams with conventional
+   wide groups and secondaries, nested tuplet brackets, ties, graces, articulations, lyrics under the
+   ink, braces, repeats, spanners, multi-voice; vertical spacing follows the ink). VexFlow removed;
+   Bravura/Academico vendored. Next: full skylines, measured accidental widths in casting-off,
+   cross-staff beams, frames and master pages.
 4. Sampled playback (SFZ), editable piano roll, WebMIDI in/out.
 5. Collaboration (CRDT over the event model), PWA/offline install.

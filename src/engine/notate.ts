@@ -237,4 +237,3 @@ export function notateStaff(track: Track | undefined, barStart: number, len: num
     );
 }
 
-export const VEX_DUR: Record<number, string> = Object.fromEntries([1, 2, 4, 8, 16, 32, 64, 128].map((n) => [val(n), n === 1 ? 'w' : n === 2 ? 'h' : n === 4 ? 'q' : String(n)]));

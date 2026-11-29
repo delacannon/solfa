@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type PointerEvent } from 'react';
-import { barGeoAt, computePlan, drawPage, hitBar, hitToken, xAt, type BarGeo, type Geometry } from '../engine/layout';
+import { barGeoAt, computePlan, hitBar, hitToken, xAt, type BarGeo, type Geometry } from '../engine/layout';
 import { fromDiatonic, keyAlter } from '../model/pitch';
 import { barMap } from '../model/time';
 import { plainClef, toConcert } from '../model/transpose';
@@ -9,17 +9,6 @@ import { ContextMenu, type MenuState } from './ContextMenu';
 import { DURS, Glyph, Kbd } from './bits';
 import { setGeometry } from './geoCache';
 import { drawPageSolfa } from '../engine/render';
-
-/** Which engraving engine draws the pages: Solfa's own (default), or VexFlow (`?engine=vexflow` / localStorage fallback). */
-export function engineChoice(): 'vexflow' | 'solfa' {
-  try {
-    const q = new URLSearchParams(window.location.search).get('engine');
-    const v = q ?? localStorage.getItem('solfa.engine');
-    return v === 'vexflow' ? 'vexflow' : 'solfa';
-  } catch {
-    return 'solfa';
-  }
-}
 import { Popover } from './Popover';
 
 interface Mark {
@@ -101,7 +90,7 @@ export function ScoreView({ interactive = true, guides = false }: { interactive?
       const host = hosts.current[i];
       if (!host) return;
       try {
-        const g = (engineChoice() === 'solfa' ? drawPageSolfa : drawPage)(plan, project, i, host);
+        const g = drawPageSolfa(plan, project, i, host);
         bars.push(...g.bars);
         spans.push(...g.spans);
       } catch (err) {

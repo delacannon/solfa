@@ -29,9 +29,6 @@ importers:
       react-dom:
         specifier: ^19.3.1
         version: 19.3.1(react@19.3.1)
-      vexflow:
-        specifier: ^5.11.0
-        version: 5.11.0
       zustand:
         specifier: ^5.1.0
         version: 5.1.0(@types/react@19.3.3)(immer@11.2.13)(react@19.3.1)
@@ -600,9 +597,6 @@ packages:
   std-env@4.3.0:
     resolution: {integrity: sha512-OtU/EgQ1kIm5KwqQpBC6ZEMXrZRui11w8zgfTWp8cdO9B8OaPsbA8bTHO2P+HNo1VlUTGMVBwPhydu6poeXiag==}
 
-  structured-clone-es@1.0.0:
-    resolution: {integrity: sha512-FL8EeKFFyNQv5cMnXI31CIMCsFarSVI2bF0U0ImeNE3g/F1IvJQyqzOXxPBRXiwQfyBTlbNe88jh1jFW0O/jiQ==}
-
   tinybench@6.2.5:
     resolution: {integrity: sha512-b/8GRMdnY4cqkfCLyaFpTGIv1qwfi3oT0mWaepwT++6Z/ZrYehNfZZ2JDKVLKGhNoEkS3IIB1ELtCT0XS5DtOA==}
     engines: {node: '>=20.0.0'}
@@ -638,9 +632,6 @@ packages:
   undici@8.13.1:
     resolution: {integrity: sha512-Kt7EaPjh0s93lJH/PmW3d5rhkcpUa6fS3jqZ7+YGxNd9L7Xy/i827xe4C2uhhq+pJebM4tQOl5AgHmW11G5Skg==}
     engines: {node: '>=22.19.0'}
-
-  vexflow@5.11.0:
-    resolution: {integrity: sha512-/4MhjO8/5Fd/mfBdCYN38gjUbaosuPOqtMas/X/6sc+iBwyTYY45AvakcndLYe9uI/gXFeCjiign2z6CpdnYnQ==}
 
   vite@8.4.0:
     resolution: {integrity: sha512-X2nUJg+9cutlz3hzqyO6p+WTwk9H257DjwAEf9EQYUFrQbDItmetadi9gYmb+l7VDy4r3VXLUnmLTwuPmzejDw==}
@@ -1149,8 +1140,6 @@ snapshots:
 
   std-env@4.3.0: {}
 
-  structured-clone-es@1.0.0: {}
-
   tinybench@6.2.5: {}
 
   tinyexec@1.4.0: {}
@@ -1198,10 +1187,6 @@ snapshots:
       '@typescript/typescript-win32-x64': 7.0.2
 
   undici@8.13.1: {}
-
-  vexflow@5.11.0:
-    dependencies:
-      structured-clone-es: 1.0.0
 
   vite@8.4.0:
     dependencies:

@@ -27,7 +27,6 @@ export const accText = (alter: number) => ACC[alter + 2] ?? '';
 export const accGlyph = (alter: number) => ['𝄫', '♭', '', '♯', '𝄪'][alter + 2] ?? '';
 
 /** VexFlow key string, e.g. `f#/4`. */
-export const vexKey = (p: Pitch) => `${STEP_NAMES[p.step].toLowerCase()}${accText(p.alter)}/${p.octave}`;
 export const pitchName = (p: Pitch) => `${STEP_NAMES[p.step]}${accGlyph(p.alter)}${p.octave}`;
 
 const MAJOR = ['Cb', 'Gb', 'Db', 'Ab', 'Eb', 'Bb', 'F', 'C', 'G', 'D', 'A', 'E', 'B', 'F#', 'C#'];

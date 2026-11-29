@@ -47,6 +47,8 @@ export interface SystemStaff {
   floor?: number;
   /** per-item overrides */
   prop?: (id: string) => Props;
+  /** baseline of the lowest lyric row on this staff in this system — hairpins and pedal lines go under it */
+  textFloor?: number;
 }
 
 const tokensIn = (st: SystemStaff, from: number, to: number) => st.bars.flatMap((b) => b.tokens).filter((t) => !t.rest && t.pos >= from && t.pos < to);
@@ -97,8 +99,8 @@ export function drawSpanners(svg: SVGSVGElement, st: SystemStaff, track: Track |
         if (starts && dynAt(sp.from)) x0 += 16;
         if (ends && dynAt(sp.to)) x1 = st.xAt(sp.to) - 14;
         if (x1 - x0 < 8) x1 = x0 + 8;
-        // the same line the dynamics sit on, centred on their glyphs
-        const y = Math.max(bottom + 32, lowest + 24) - 6;
+        // the same line the dynamics sit on, centred on their glyphs, under any lyrics
+        const y = Math.max(bottom + 32, lowest + 24, (st.textFloor ?? -Infinity) + 16) - 6;
         const frac = (p: number) => (sp.to > sp.from ? (p - sp.from) / (sp.to - sp.from) : 1);
         const open = (p: number) => HAIRPIN * (sp.cresc ? frac(p) : 1 - frac(p));
         const [h0, h1] = [open(segFrom), open(segTo)];

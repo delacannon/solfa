@@ -122,6 +122,8 @@ export function drawPageSolfa(plan: Plan, project: Project, pageIdx: number, hos
     const staffTop = (i: number) => sys.y + (sys.tops?.[i] ?? i * plan.staffDist);
     const sysBottom = staffTop(refs.length - 1) + 40;
     const pendingTie = new Map<string, Laid>();
+    /** lowest lyric baseline per staff key, for the spanner pass */
+    const lyricFloor = new Map<string, number>();
 
     sys.bars.forEach((bar) => {
       const { info } = bar;
@@ -529,6 +531,7 @@ export function drawPageSolfa(plan: Plan, project: Project, pageIdx: number, hos
             // under the lowest ink of this bar's staff, and on one line for the whole bar
             const low = Math.max(staffTop(si) + 40, ...laids.flatMap((q) => [...q.heads.map((h) => h.y + 6), q.tip ?? -Infinity]));
             lyricBase = low + 20;
+            lyricFloor.set(r.key, Math.max(lyricFloor.get(r.key) ?? -Infinity, lyricBase));
             txt(svg, l.x + l.headW / 2, lyricBase, l.ev.lyric, 't-lyric', 'middle');
           }
         }
@@ -670,7 +673,7 @@ export function drawPageSolfa(plan: Plan, project: Project, pageIdx: number, hos
       const low = r.nStaves > 1 ? geo.bars.filter((b) => b.page === pageIdx && b.flowId === flow.id && b.staffKey === lowKey && b.sysTop === sys.y) : [];
       const floor = low.length ? Math.max(low[0].bottom + 8, ...low.flatMap((b) => b.tokens.map((t) => t.y + t.h))) : undefined;
       try {
-        drawSpanners(svg, { flowId: flow.id, staffKey: r.key, page: pageIdx, bars, xAt: at, floor, prop }, tracks[si], geo.spans);
+        drawSpanners(svg, { flowId: flow.id, staffKey: r.key, page: pageIdx, bars, xAt: at, floor, prop, textFloor: lyricFloor.get(r.key) }, tracks[si], geo.spans);
       } catch (err) {
         console.error(err);
       }

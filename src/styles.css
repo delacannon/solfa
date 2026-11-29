@@ -1,3 +1,22 @@
+/* Engraving fonts, vendored (SIL OFL): Bravura (SMuFL music glyphs) and Academico (score text). */
+@font-face {
+  font-family: 'Bravura';
+  src: url('./assets/fonts/Bravura.woff2') format('woff2');
+  font-display: block;
+}
+@font-face {
+  font-family: 'Academico';
+  src: url('./assets/fonts/Academico.woff2') format('woff2');
+  font-weight: normal;
+  font-display: block;
+}
+@font-face {
+  font-family: 'Academico';
+  src: url('./assets/fonts/AcademicoBold.woff2') format('woff2');
+  font-weight: bold;
+  font-display: block;
+}
+
 /* Solfa — engraver's desk at night: warm ink chrome, cream paper, vermilion edits, brass playback. */
 :root {
   --bg: #100e0b;
