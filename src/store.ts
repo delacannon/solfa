@@ -24,7 +24,7 @@ export interface Caret {
   staffKey: string;
   pos: number;
 }
-export type PopKind = 'dynamics' | 'meter' | 'key' | 'tempo' | 'bars' | 'lyrics' | 'tuplet' | 'lines' | 'rehearsal' | 'chord' | 'technique' | 'figure';
+export type PopKind = 'dynamics' | 'meter' | 'key' | 'tempo' | 'bars' | 'lyrics' | 'tuplet' | 'lines' | 'rehearsal' | 'chord' | 'technique' | 'figure' | 'cue';
 
 interface UIState {
   mode: Mode;
@@ -1532,6 +1532,31 @@ export const cmd = {
       const kept = (t.techniques ?? []).filter((q) => q.pos !== a.pos);
       t.techniques = [...kept, ...(text ? [{ id: uid('pt'), pos: a.pos, text }] : [])].sort((x, y) => x.pos - y.pos);
       if (!t.techniques.length) delete t.techniques;
+    });
+    return true;
+  },
+  /** Upsert (or with empty text, remove) a cue from another player, covering the bar at the caret / spot. */
+  setCue(text: string) {
+    const s = get();
+    const a = anchor();
+    if (!a) return false;
+    const hostId = a.staffKey.split(':')[0];
+    const t0 = text.trim().toLowerCase();
+    const src = t0
+      ? s.project.players.find((pl) => pl.id !== hostId && (pl.name.toLowerCase().startsWith(t0) || pl.abbr.toLowerCase().startsWith(t0)))
+      : undefined;
+    if (t0 && !src) return false;
+    mutate((p) => {
+      const f = flowOf(p, a.flowId);
+      const t = f.tracks[a.staffKey];
+      if (!t) return;
+      const bar = barAt(barMap(f), Math.min(a.pos, flowLength(barMap(f)) - 1));
+      const kept = (t.cues ?? []).filter((c) => c.pos !== bar.start);
+      t.cues = [
+        ...kept,
+        ...(src ? [{ id: uid('cu'), pos: bar.start, dur: bar.len, from: { playerId: src.id, staff: 0 }, label: src.abbr || src.name }] : []),
+      ].sort((x, y) => x.pos - y.pos);
+      if (!t.cues.length) delete t.cues;
     });
     return true;
   },

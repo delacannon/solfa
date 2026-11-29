@@ -193,6 +193,14 @@ const SPECS: Record<PopKind, Spec> = {
       return cmd.setFigure(s.replace(/\s+/g, ''));
     },
   },
+  cue: {
+    title: 'Cue',
+    icon: 'cu',
+    placeholder: 'Flute',
+    hint: "another player's bar shown small while this staff rests · empty removes",
+    chips: [],
+    apply: (t) => cmd.setCue(t),
+  },
   lyrics: {
     title: 'Lyric',
     icon: '',

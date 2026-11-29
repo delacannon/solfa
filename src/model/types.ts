@@ -79,6 +79,15 @@ export interface Figure {
   text: string;
 }
 
+/** A cue: another player's music shown small on this staff while it rests (visual only). */
+export interface Cue {
+  id: string;
+  pos: number;
+  dur: number;
+  from: { playerId: string; staff: number };
+  label: string;
+}
+
 /** Techniques that change the sound until countermanded, and what restores them. */
 export const TECH_WORDS = ['pizz.', 'arco', 'con sord.', 'senza sord.', 'sul pont.', 'sul tasto', 'ord.', 'mute', 'open', 'a 2', 'solo', 'tutti'];
 
@@ -116,6 +125,7 @@ export interface Track {
   tuplets?: Tuplet[];
   techniques?: Technique[];
   figures?: Figure[];
+  cues?: Cue[];
   /** clef changes at barlines; before the first one the instrument's own clef applies */
   clefs?: ClefChange[];
 }

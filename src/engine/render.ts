@@ -8,7 +8,7 @@ import { keyAlter, sortPitches } from '../model/pitch';
 import { ottavaAt } from '../model/spanners';
 import { barMap } from '../model/time';
 import { clefAt, staffShift, toWritten, writtenFifths } from '../model/transpose';
-import { JUMP_TEXT, val, type Artic, type Clef, type Flow, type NoteEvent, type Pitch, type Project } from '../model/types';
+import { JUMP_TEXT, val, type Artic, type Clef, type Cue, type Flow, type NoteEvent, type Pitch, type Project } from '../model/types';
 import { dynGlyphs, xAt, type BarGeo, type Geometry, type Plan, type TokenGeo } from './layout';
 import type { Token } from './notate';
 import { drawSpanners } from './spanners';
@@ -134,6 +134,7 @@ export function drawPageSolfa(plan: Plan, project: Project, pageIdx: number, hos
     const dynQ: { si: number; gBar: BarGeo; d: { id: string; pos: number; text: string }; dx: number; dy: number }[] = [];
     const techQ: { si: number; gBar: BarGeo; t: { id: string; pos: number; text: string }; dx: number; dy: number }[] = [];
     const figQ: { si: number; gBar: BarGeo; f: { id: string; pos: number; text: string }; dx: number; dy: number }[] = [];
+    const cueQ: { si: number; gBar: BarGeo; c: Cue; from: number; to: number }[] = [];
 
     sys.bars.forEach((bar) => {
       const { info } = bar;
@@ -318,10 +319,19 @@ export function drawPageSolfa(plan: Plan, project: Project, pageIdx: number, hos
           });
         }
 
+        // a bar wholly given to a cue keeps its rests off the staff
+        const cueHere = (track?.cues ?? []).some(
+          (c) =>
+            c.pos < info.start + info.len &&
+            c.pos + c.dur > info.start &&
+            !(track?.events ?? []).some((e) => e.pos < Math.min(c.pos + c.dur, info.start + info.len) && e.pos + e.dur > Math.max(c.pos, info.start)) &&
+            (flow.tracks[`${c.from.playerId}:${c.from.staff}`]?.events ?? []).some((e) => (e.voice ?? 0) === 0 && e.pos >= Math.max(c.pos, info.start) && e.pos < Math.min(c.pos + c.dur, info.start + info.len)),
+        );
         for (const tok of bar.tokens[si]) {
           const ev = tok.evId ? evMaps[si].get(tok.evId) : undefined;
           const x = tok.fullBar ? noteX + (bar.x + bar.w - noteX) / 2 - 6 : (colX.get(tok.pos) ?? noteX);
           if (!ev) {
+            if (tok.fullBar && cueHere) continue;
             /* rest */
             const g = tok.fullBar ? GLYPH.restWhole : REST_FOR(tok.base);
             const baseY = staffTop(si) + (tok.fullBar || tok.base >= val(1) ? 10 : 20);
@@ -702,6 +712,15 @@ export function drawPageSolfa(plan: Plan, project: Project, pageIdx: number, hos
           if (own.hidden) continue;
           figQ.push({ si, gBar, f: q, dx: own.dx ?? 0, dy: own.dy ?? 0 });
         }
+
+        /* cues: the source player's bar, small, while this staff rests */
+        for (const c of track?.cues ?? []) {
+          const from = Math.max(c.pos, info.start);
+          const to = Math.min(c.pos + c.dur, info.start + info.len);
+          if (to <= from || prop(c.id).hidden) continue;
+          const busy = (track?.events ?? []).some((e) => e.pos < to && e.pos + e.dur > from);
+          if (!busy) cueQ.push({ si, gBar, c, from, to });
+        }
       });
 
       /* tempo & bar number */
@@ -798,6 +817,30 @@ export function drawPageSolfa(plan: Plan, project: Project, pageIdx: number, hos
       const y = Math.min(q.gBar.top - 14, shelves[q.si].aboveAt(x - 4, x + w) - 8) + q.dy;
       txt(svg, x + q.dx, y, q.t.text, 't-tech', 'start', { tech: q.t.id });
       shelves[q.si].add(x - 4, x + w, y - 12, y + 3);
+    }
+
+    /* cues: source notes drawn grace-size on the resting staff */
+    for (const q of cueQ) {
+      const srcTrack = flow.tracks[`${q.c.from.playerId}:${q.c.from.staff}`];
+      const evs = (srcTrack?.events ?? []).filter((e) => (e.voice ?? 0) === 0 && e.pos >= q.from && e.pos < q.to);
+      if (!evs.length) continue;
+      const g = q.gBar;
+      if (q.c.pos >= g.start) {
+        const lx = xAt(g, q.from) - 2;
+        const ly = Math.min(g.top - 12, shelves[q.si].aboveAt(lx, lx + 40) - 6);
+        txt(svg, lx, ly, q.c.label, 't-tech', 'start', { cue: q.c.id });
+        shelves[q.si].add(lx - 2, lx + q.c.label.length * 7, ly - 12, ly + 2);
+      }
+      for (const ev of evs) {
+        const x = xAt(g, ev.pos) + 2;
+        const ys = sortPitches(ev.pitches).map((p) => g.top + yOf(g.clef, toWritten(p, g.shift, g.fifths)));
+        for (const y of ys) txt(svg, x, y, ev.dur >= val(1) ? GLYPH.headWhole : ev.dur >= val(2) ? GLYPH.headHalf : GLYPH.headBlack, 'mus grace');
+        if (ev.dur < val(1)) {
+          const yTop = Math.min(...ys);
+          line(svg, x + 7, yTop - 20, x + 7, Math.max(...ys), RULE.stem * 0.8);
+        }
+        shelves[q.si].add(x - 2, x + 10, Math.min(...ys) - 22, Math.max(...ys) + 4);
+      }
     }
 
     /* figured bass: stacked numerals under the staff's ink */

@@ -445,6 +445,25 @@ describe('re-pitch mode', () => {
   });
 });
 
+describe('cues', () => {
+  it('covers the bar at the spot and empty text removes it', async () => {
+    const { useStore, cmd } = await import('../../store');
+    cmd.newProject('demo');
+    const s0 = useStore.getState();
+    const f = s0.project.flows[0];
+    const fluteKey = Object.keys(f.tracks)[0];
+    const piano = s0.project.players[1];
+    useStore.setState({ spot: { flowId: f.id, staffKey: fluteKey, pos: 5 * TPQ }, sel: [] });
+    expect(cmd.setCue(piano.name)).toBe(true);
+    let t = useStore.getState().project.flows[0].tracks[fluteKey];
+    expect(t.cues).toHaveLength(1);
+    expect(t.cues![0]).toMatchObject({ pos: 4 * TPQ, dur: 4 * TPQ, from: { playerId: piano.id, staff: 0 } });
+    expect(cmd.setCue('')).toBe(true);
+    t = useStore.getState().project.flows[0].tracks[fluteKey];
+    expect(t.cues).toBeUndefined();
+  });
+});
+
 describe('MuseScore lines', () => {
   it('reads hairpins and octave lines', () => {
     const xml = `<museScore version="4.20"><Score>
