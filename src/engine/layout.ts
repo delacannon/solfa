@@ -331,6 +331,23 @@ export function computePlan(project: Project, layout: Layout): Plan {
     y += 20;
   });
 
+  // master-page furniture: running header, footer, free text frames
+  const token = (s: string, page: number) =>
+    s
+      .replace(/\{title\}/g, project.title)
+      .replace(/\{subtitle\}/g, project.subtitle)
+      .replace(/\{composer\}/g, project.composer)
+      .replace(/\{layout\}/g, layout.name)
+      .replace(/\{page\}/g, String(page));
+  pages.forEach((pg, i) => {
+    if (o.header && i > 0) pg.texts.push({ x: W / 2, y: margin * 0.55 + 10, text: token(o.header, i + 1), cls: 't-header', anchor: 'middle' });
+    if (o.footer) pg.texts.push({ x: margin, y: H - margin * 0.45, text: token(o.footer, i + 1), cls: 't-footer' });
+    for (const fr of o.frames ?? []) {
+      if (fr.page !== 0 && fr.page !== i + 1) continue;
+      pg.texts.push({ x: fr.x * W, y: fr.y * H, text: token(fr.text, i + 1), cls: `t-frame-${fr.size}`, anchor: fr.align ?? 'middle' });
+    }
+  });
+
   return { pages, W, H, mmW, mmH, pxW, pxH, margin, staffDist, barNumbers: o.barNumbers, transposed: !!o.transposed, staves, layoutId: layout.id };
 }
 

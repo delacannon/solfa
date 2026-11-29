@@ -253,6 +253,25 @@ export interface LayoutOptions {
   barNumbers: boolean;
   /** show transposing instruments at written pitch (parts) instead of concert pitch */
   transposed?: boolean;
+  /** running header on pages after the first; tokens: {title} {subtitle} {composer} {layout} {page} */
+  header?: string;
+  /** footer on every page, same tokens */
+  footer?: string;
+  /** free text frames, positioned as fractions of the page */
+  frames?: TextFrame[];
+}
+
+/** A text frame pinned to a page of one layout. */
+export interface TextFrame {
+  id: string;
+  /** 1-based page; 0 = every page */
+  page: number;
+  /** position as fractions of the page size */
+  x: number;
+  y: number;
+  text: string;
+  size: 'title' | 'text' | 'small';
+  align?: 'start' | 'middle' | 'end';
 }
 
 export interface Layout {

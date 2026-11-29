@@ -7,7 +7,7 @@ import { PAGES, dynGlyphs } from '../engine/layout';
 import { describeDynamic } from '../model/dynamics';
 import { keyLabel, pitchName, sortPitches } from '../model/pitch';
 import { barAt, barMap, tempoAtBar } from '../model/time';
-import { TPQ, type Artic, type Dynamic, type LayoutOptions, type PageSize } from '../model/types';
+import { TPQ, type Artic, type Dynamic, type LayoutOptions, type PageSize, type TextFrame } from '../model/types';
 import { activeFlow, activeLayout, anchor, cmd, locate, locateSpan, propScopeOf, selectedItems, staffInfo, useStore, type PopKind } from '../store';
 import { file } from './actions';
 import { DURS, Field, G, Glyph, Kbd, Tool, durName } from './bits';
@@ -463,6 +463,51 @@ export function EngraveInspector() {
           <input type="checkbox" checked={!!o.transposed} onChange={(e) => cmd.setOpt({ transposed: e.target.checked })} />
           Transposed pitch (off = concert pitch)
         </label>
+      </section>
+      <section>
+        <h3>Header, footer & frames</h3>
+        <Field label="Header (pages 2+)" value="">
+          <input className="text-input" defaultValue={o.header ?? ''} placeholder="{title} — {layout}" onBlur={(e) => cmd.setOpt({ header: e.target.value || undefined })} />
+        </Field>
+        <Field label="Footer" value="">
+          <input className="text-input" defaultValue={o.footer ?? ''} placeholder="{composer}" onBlur={(e) => cmd.setOpt({ footer: e.target.value || undefined })} />
+        </Field>
+        {(o.frames ?? []).map((fr, i) => (
+          <div key={fr.id} className="frame-row">
+            <input
+              className="text-input"
+              defaultValue={fr.text}
+              onBlur={(e) => cmd.setOpt({ frames: o.frames!.map((x, j) => (j === i ? { ...x, text: e.target.value } : x)) })}
+            />
+            <select value={fr.size} onChange={(e) => cmd.setOpt({ frames: o.frames!.map((x, j) => (j === i ? { ...x, size: e.target.value as TextFrame['size'] } : x)) })}>
+              <option value="title">Title</option>
+              <option value="text">Text</option>
+              <option value="small">Small</option>
+            </select>
+            <input
+              type="number"
+              min={0}
+              title="Page (0 = every page)"
+              value={fr.page}
+              onChange={(e) => cmd.setOpt({ frames: o.frames!.map((x, j) => (j === i ? { ...x, page: Math.max(0, +e.target.value) } : x)) })}
+            />
+            <button className="btn" title="Remove" onClick={() => cmd.setOpt({ frames: o.frames!.filter((_, j) => j !== i) })}>
+              ×
+            </button>
+            <label className="frame-slider">
+              x
+              <input type="range" min={0.05} max={0.95} step={0.01} value={fr.x} onChange={(e) => cmd.setOpt({ frames: o.frames!.map((x, j) => (j === i ? { ...x, x: +e.target.value } : x)) }, false)} />
+            </label>
+            <label className="frame-slider">
+              y
+              <input type="range" min={0.03} max={0.97} step={0.01} value={fr.y} onChange={(e) => cmd.setOpt({ frames: o.frames!.map((x, j) => (j === i ? { ...x, y: +e.target.value } : x)) }, false)} />
+            </label>
+          </div>
+        ))}
+        <button className="btn wide" onClick={() => cmd.setOpt({ frames: [...(o.frames ?? []), { id: `fr${Date.now().toString(36)}`, page: 1, x: 0.5, y: 0.5, text: 'Text', size: 'text' as const }] })}>
+          Add text frame
+        </button>
+        <p className="readout-note">Tokens: {'{title} {subtitle} {composer} {layout} {page}'}</p>
       </section>
       <section>
         <h3>System break</h3>

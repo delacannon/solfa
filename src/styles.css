@@ -605,6 +605,20 @@ button:disabled {
   font-size: 13px;
   font-weight: bold;
 }
+.page-ink text.t-header,
+.page-ink text.t-footer,
+.page-ink text.t-frame-small {
+  font-family: 'Academico', serif;
+  font-size: 13px;
+}
+.page-ink text.t-frame-text {
+  font-family: 'Academico', serif;
+  font-size: 17px;
+}
+.page-ink text.t-frame-title {
+  font-family: 'Instrument Serif', 'Academico', serif;
+  font-size: 34px;
+}
 .page-ink text.t-jump {
   font-family: 'Academico', serif;
   font-size: 14px;
@@ -1004,6 +1018,43 @@ input[type='range']:hover::-webkit-slider-thumb {
   color: var(--text);
   box-shadow: 0 0 0 1px var(--line-strong);
 }
+.text-input {
+  width: 100%;
+  padding: 6px 8px;
+  border-radius: 7px;
+  background: var(--bg);
+  border: 1px solid var(--line);
+  color: var(--text);
+  font-size: 12.5px;
+}
+.frame-row {
+  display: grid;
+  grid-template-columns: 1fr 62px 44px 26px;
+  gap: 5px;
+  align-items: center;
+  margin-bottom: 6px;
+}
+.frame-row select,
+.frame-row input[type='number'] {
+  background: var(--bg);
+  border: 1px solid var(--line);
+  color: var(--text);
+  border-radius: 6px;
+  padding: 4px;
+  font-size: 12px;
+}
+.frame-slider {
+  grid-column: span 2;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 11px;
+  color: var(--mute);
+}
+.frame-slider input {
+  flex: 1;
+}
+
 .row-2 {
   display: flex;
   gap: 8px;
