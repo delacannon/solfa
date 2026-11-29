@@ -79,6 +79,13 @@ export interface Figure {
   text: string;
 }
 
+/** A stretch of bars where a section divides; `toBar` exclusive. */
+export interface DivRange {
+  id: string;
+  fromBar: number;
+  toBar: number;
+}
+
 /** A cue: another player's music shown small on this staff while it rests (visual only). */
 export interface Cue {
   id: string;
@@ -126,6 +133,8 @@ export interface Track {
   techniques?: Technique[];
   figures?: Figure[];
   cues?: Cue[];
+  /** divisi passages of a section player's staff: voice 0 = div. 1, voice 1 = div. 2 */
+  divisi?: DivRange[];
   /** clef changes at barlines; before the first one the instrument's own clef applies */
   clefs?: ClefChange[];
 }
@@ -309,6 +318,8 @@ export interface LayoutOptions {
   frames?: TextFrame[];
   /** players of the same single-staff instrument share one staff in this layout */
   condensed?: boolean;
+  /** engrave section players' divisi passages as separate div. 1 / div. 2 staves */
+  divisi?: boolean;
 }
 
 /** A text frame pinned to a page of one layout. */

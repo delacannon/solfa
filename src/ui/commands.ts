@@ -86,6 +86,7 @@ export function commands(): Command[] {
     ).map(([id, title, spec]) => ({ id: `write.span.${id}`, title, group: 'Notations', run: write(() => cmd.addSpanner(spec)) })),
     { id: 'write.cross.up', title: 'Cross-staff: draw on the staff above (N)', group: 'Notations', run: write(() => cmd.crossStaff('up')) },
     { id: 'write.cross.down', title: 'Cross-staff: draw on the staff below (M)', group: 'Notations', run: write(() => cmd.crossStaff('down')) },
+    { id: 'write.divisi', title: 'Divide section here (divisi) / remove division', group: 'Notations', run: write(() => cmd.toggleDivisi()) },
     { id: 'write.span.flip', title: 'Selected hairpin: crescendo ↔ diminuendo', group: 'Notations', run: () => flipHairpin() },
     { id: 'write.mark', title: 'Rehearsal mark at this bar…', group: 'Notations', keys: 'Shift A', run: write(() => cmd.openPopover('rehearsal')) },
     { id: 'write.ending1', title: '1st ending over the marked bars (on / off)', group: 'Notations', run: write(() => cmd.toggleEnding(1)) },

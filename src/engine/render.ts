@@ -716,6 +716,12 @@ export function drawPageSolfa(plan: Plan, project: Project, pageIdx: number, hos
           figQ.push({ si, gBar, f: q, dx: own.dx ?? 0, dy: own.dy ?? 0 });
         }
 
+        /* divisi boundaries read as div. / unis. labels */
+        for (const r of track?.divisi ?? []) {
+          if (r.fromBar === info.index) techQ.push({ si, gBar, t: { id: `${r.id}~s`, pos: info.start, text: 'div.' }, dx: 0, dy: 0 });
+          if (r.toBar === info.index) techQ.push({ si, gBar, t: { id: `${r.id}~e`, pos: info.start, text: 'unis.' }, dx: 0, dy: 0 });
+        }
+
         /* cues: the source player's bar, small, while this staff rests */
         for (const c of track?.cues ?? []) {
           const from = Math.max(c.pos, info.start);

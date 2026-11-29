@@ -463,6 +463,10 @@ export function EngraveInspector() {
           <input type="checkbox" checked={!!o.condensed} onChange={(e) => cmd.setOpt({ condensed: e.target.checked || undefined })} />
           Condense identical instruments
         </label>
+        <label className="check" title="Section players with div. passages engraved as two staves (div. 1 = voice 1, div. 2 = voice 2); edit on the single section staff">
+          <input type="checkbox" checked={!!o.divisi} onChange={(e) => cmd.setOpt({ divisi: e.target.checked || undefined })} />
+          Divisi as separate staves
+        </label>
         <label className="check" title="Clarinets, horns, saxophones… shown as the player reads them, with their own key signature">
           <input type="checkbox" checked={!!o.transposed} onChange={(e) => cmd.setOpt({ transposed: e.target.checked })} />
           Transposed pitch (off = concert pitch)

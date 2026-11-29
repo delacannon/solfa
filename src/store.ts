@@ -1540,6 +1540,28 @@ export const cmd = {
     });
     return true;
   },
+  /** Toggle a divisi passage over the selected bars of a section player's staff. */
+  toggleDivisi() {
+    const s = get();
+    const a = anchor();
+    if (!a) return;
+    const player = s.project.players.find((p) => p.id === a.staffKey.split(':')[0]);
+    if (!player?.section) return toast('Divisi needs a section player — mark it in Setup');
+    const flow = flowOf(s.project, a.flowId);
+    const bars = barMap(flow);
+    const ls = s.sel.map((id) => locate(s.project, id)).filter((x): x is Located => !!x && x.key === a.staffKey);
+    const positions = ls.length ? ls.map((l) => l.ev.pos) : [a.pos];
+    const fromBar = barAt(bars, Math.min(...positions)).index;
+    const toBar = barAt(bars, Math.min(Math.max(...positions), flowLength(bars) - 1)).index + 1;
+    mutate((p) => {
+      const t = flowOf(p, a.flowId).tracks[a.staffKey];
+      if (!t) return;
+      const hit = (t.divisi ?? []).filter((r) => r.fromBar < toBar && r.toBar > fromBar);
+      t.divisi = hit.length ? (t.divisi ?? []).filter((r) => !hit.includes(r)) : [...(t.divisi ?? []), { id: uid('dv'), fromBar, toBar }].sort((x, y) => x.fromBar - y.fromBar);
+      if (!t.divisi.length) delete t.divisi;
+    });
+    toast('Divisi: voice 1 = div. 1, voice 2 = div. 2 (V switches); engrave as two staves in Engrave options');
+  },
   /** Upsert (or with empty text, remove) a cue from another player, covering the bar at the caret / spot. */
   setCue(text: string) {
     const s = get();
