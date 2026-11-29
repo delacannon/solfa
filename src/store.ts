@@ -1540,6 +1540,40 @@ export const cmd = {
     });
     return true;
   },
+  /** Copy the selected notes into a new ossia staff over those bars (an alternative reading). */
+  createOssia() {
+    const s = get();
+    const ls = s.sel.map((id) => locate(s.project, id)).filter((x): x is Located => !!x);
+    if (!ls.length) return toast('Select the notes the ossia starts from');
+    const key = ls[0].key;
+    const flowId = ls[0].flow.id;
+    const evs = ls.filter((l) => l.key === key).map((l) => l.ev);
+    const bars = barMap(ls[0].flow);
+    const fromBar = barAt(bars, Math.min(...evs.map((e) => e.pos))).index;
+    const toBar = barAt(bars, Math.min(Math.max(...evs.map((e) => e.pos + e.dur - 1)), flowLength(bars) - 1)).index + 1;
+    mutate((p) => {
+      const t = flowOf(p, flowId).tracks[key];
+      if (!t) return;
+      const events = evs.map((e) => ({ ...e, id: uid('oe'), voice: undefined })).sort((x, y) => x.pos - y.pos);
+      t.ossia = [...(t.ossia ?? []).filter((os) => os.toBar <= fromBar || os.fromBar >= toBar), { id: uid('os'), fromBar, toBar, events }].sort(
+        (x, y) => x.fromBar - y.fromBar,
+      );
+    });
+    toast('Ossia added above the staff — re-create it to change its notes');
+  },
+  /** Remove the ossia over the bar at the caret / selection / spot. */
+  removeOssia() {
+    const a = anchor();
+    if (!a) return;
+    mutate((p) => {
+      const f = flowOf(p, a.flowId);
+      const t = f.tracks[a.staffKey];
+      if (!t?.ossia) return;
+      const bar = barAt(barMap(f), Math.min(a.pos, flowLength(barMap(f)) - 1)).index;
+      t.ossia = t.ossia.filter((os) => bar < os.fromBar || bar >= os.toBar);
+      if (!t.ossia.length) delete t.ossia;
+    });
+  },
   /** Toggle a divisi passage over the selected bars of a section player's staff. */
   toggleDivisi() {
     const s = get();

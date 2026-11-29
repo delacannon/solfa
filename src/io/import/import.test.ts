@@ -468,6 +468,28 @@ describe('percussion kits', () => {
   });
 });
 
+describe('ossia', () => {
+  it('copies the selection into an ossia over those bars; removable at the bar', async () => {
+    const { useStore, cmd } = await import('../../store');
+    cmd.newProject('demo');
+    const s0 = useStore.getState();
+    const f = s0.project.flows[0];
+    const key = Object.keys(f.tracks)[0];
+    const evs = f.tracks[key].events.filter((e) => (e.voice ?? 0) === 0 && e.pos < 8 * TPQ);
+    useStore.setState({ sel: evs.map((e) => e.id), mode: 'write' });
+    cmd.createOssia();
+    let t = useStore.getState().project.flows[0].tracks[key];
+    expect(t.ossia).toHaveLength(1);
+    expect(t.ossia![0].fromBar).toBe(0);
+    expect(t.ossia![0].events).toHaveLength(evs.length);
+    expect(t.ossia![0].events.every((e) => !evs.some((x) => x.id === e.id))).toBe(true);
+    useStore.setState({ sel: [], spot: { flowId: f.id, staffKey: key, pos: 0 } });
+    cmd.removeOssia();
+    t = useStore.getState().project.flows[0].tracks[key];
+    expect(t.ossia).toBeUndefined();
+  });
+});
+
 describe('cues', () => {
   it('covers the bar at the spot and empty text removes it', async () => {
     const { useStore, cmd } = await import('../../store');

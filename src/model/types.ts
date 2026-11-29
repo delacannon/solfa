@@ -79,6 +79,15 @@ export interface Figure {
   text: string;
 }
 
+/** An ossia: an alternative reading drawn on a small staff above the host for some bars. */
+export interface Ossia {
+  id: string;
+  fromBar: number;
+  /** exclusive */
+  toBar: number;
+  events: NoteEvent[];
+}
+
 /** A stretch of bars where a section divides; `toBar` exclusive. */
 export interface DivRange {
   id: string;
@@ -135,6 +144,7 @@ export interface Track {
   cues?: Cue[];
   /** divisi passages of a section player's staff: voice 0 = div. 1, voice 1 = div. 2 */
   divisi?: DivRange[];
+  ossia?: Ossia[];
   /** clef changes at barlines; before the first one the instrument's own clef applies */
   clefs?: ClefChange[];
 }
