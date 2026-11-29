@@ -22,7 +22,7 @@ import { instrument } from '../model/instruments';
 import { accText, keyAlter, keyName, sortPitches, vexKey } from '../model/pitch';
 import { barMap, type BarInfo } from '../model/time';
 import { baseClef, clefAt, plainClef, staffShift, toWritten, writtenFifths } from '../model/transpose';
-import { staffKey, val, type Artic, type Clef, type Flow, type Instrument, type Interval, type Layout, type NoteEvent, type PageSize, type Project } from '../model/types';
+import { WHOLE, staffKey, val, type Artic, type Clef, type Flow, type Instrument, type Interval, type Layout, type NoteEvent, type PageSize, type Project } from '../model/types';
 import { VEX_DUR, notateStaff, type Token } from './notate';
 import { drawSpanners, type SpanGeo } from './spanners';
 import { ottavaAt } from '../model/spanners';
@@ -62,6 +62,8 @@ interface SystemPlan {
   x: number;
   y: number;
   firstOfFlow: boolean;
+  /** top of each staff, relative to `y` (vertical spacing follows the ink) */
+  tops: number[];
 }
 
 interface TextItem {
@@ -141,6 +143,39 @@ function naturalWidth(tokens: Token[][], info: BarInfo, spacing: number, evs: Ma
   return w * spacing;
 }
 
+
+/** Diatonic index sitting on each clef's top line (written pitch C0 = 0). */
+const CLEF_TOP: Record<Clef, number> = { treble: 38, bass: 26, alto: 32, tenor: 30, treble8vb: 38 };
+
+/**
+ * Rough ink extents of one staff over a range of bars, in units beyond the staff's own 40:
+ * ledger excursions with stem room, lyric and dynamic rows. Drives vertical spacing — close is enough.
+ */
+function inkExtents(flow: Flow, st: StaffRef, from: number, to: number, transposed: boolean): { above: number; below: number } {
+  const track = flow.tracks[st.key];
+  let above = 0;
+  let below = 0;
+  let lyric = false;
+  const clef = baseClef(st.ins, st.staff, transposed);
+  const shift = staffShift(st.ins, clef, transposed);
+  for (const e of track?.events ?? []) {
+    if (e.pos + e.dur <= from || e.pos >= to) continue;
+    for (const p of e.pitches) {
+      const w = toWritten(p, shift, 0);
+      const y = (CLEF_TOP[clef] - (w.octave * 7 + w.step)) * 5;
+      above = Math.max(above, -y + (e.dur < WHOLE ? 16 : 6));
+      below = Math.max(below, y - 40 + (e.dur < WHOLE ? 16 : 6));
+    }
+    if (e.lyric) lyric = true;
+  }
+  const dyn = (track?.dynamics ?? []).some((d) => d.pos >= from && d.pos < to) || (track?.spanners ?? []).some((s) => s.kind === 'hairpin' && s.from < to && s.to > from);
+  below += lyric ? 34 : 0;
+  below += dyn ? 30 : 0;
+  const ott = (track?.spanners ?? []).some((s) => s.kind === 'ottava' && (s.octaves ?? 1) > 0 && s.from < to && s.to > from);
+  if (ott) above += 16;
+  return { above, below };
+}
+
 export function computePlan(project: Project, layout: Layout): Plan {
   const o = layout.opts;
   let [mmW, mmH] = PAGES[o.page];
@@ -153,7 +188,6 @@ export function computePlan(project: Project, layout: Layout): Plan {
   const margin = (o.margin * MM) / scale;
   const staves = staffRefs(project, layout);
   const staffDist = 40 + o.staffGap * 10;
-  const sysH = Math.max(0, staves.length - 1) * staffDist + 40;
   const sysGap = o.systemGap * 10;
   const isPart = layout.playerIds.length <= 1;
   const longest = (k: 'label' | 'abbr') => staves.reduce((m, s) => Math.max(m, s[k].length), 0);
@@ -239,8 +273,9 @@ export function computePlan(project: Project, layout: Layout): Plan {
     }
     if (cur.length) systems.push(cur);
 
+    const sysHBase = Math.max(0, staves.length - 1) * staffDist + 40;
     if (flow.title && (project.flows.length > 1 || flow.title !== project.title)) {
-      if (y + 50 + sysH > H - margin) newPage();
+      if (y + 50 + sysHBase > H - margin) newPage();
       page.texts.push({ x: margin, y: y + 26, text: flow.title, cls: 't-flow' });
       y += 44;
     }
@@ -248,7 +283,17 @@ export function computePlan(project: Project, layout: Layout): Plan {
     // chord names above and roman numerals below need their own room
     const harm = flow.harmony?.length ? 1 : 0;
     systems.forEach((sysBars, si) => {
-      const headroom = (si === 0 ? 34 : 22) + harm * 20;
+      // vertical spacing follows the ink: staves with ledger lines, lyrics or dynamics get more room
+      const from = sysBars[0].info.start;
+      const to = sysBars[sysBars.length - 1].info.start + sysBars[sysBars.length - 1].info.len;
+      const ext = staves.map((st) => inkExtents(flow, st, from, to, !!o.transposed));
+      const tops: number[] = [0];
+      for (let i = 1; i < staves.length; i++) {
+        const want = (ext[i - 1]?.below ?? 0) + (ext[i]?.above ?? 0) + 14;
+        tops.push(tops[i - 1] + 40 + Math.max(staffDist - 40, want));
+      }
+      const sysH = (tops[tops.length - 1] ?? 0) + 40;
+      const headroom = (si === 0 ? 34 : 22) + harm * 20 + Math.max(0, (ext[0]?.above ?? 0) - 14);
       if (y + headroom + sysH > H - margin && page.systems.length) newPage();
       y += headroom;
       const indent = si === 0 ? nameIndent : abbrIndent;
@@ -264,8 +309,8 @@ export function computePlan(project: Project, layout: Layout): Plan {
         b.w = b.natural + b.pad + (extra * b.natural) / notes;
         x += b.w;
       }
-      page.systems.push({ flowIdx, bars: sysBars, x: margin + indent, y, firstOfFlow: si === 0 });
-      y += sysH + sysGap + harm * 24;
+      page.systems.push({ flowIdx, bars: sysBars, x: margin + indent, y, firstOfFlow: si === 0, tops });
+      y += sysH + sysGap + harm * 24 + Math.max(0, (ext[ext.length - 1]?.below ?? 0) - 24);
     });
     y += 20;
   });
@@ -457,7 +502,7 @@ export function drawPage(plan: Plan, project: Project, pageIdx: number, host: HT
     const evMaps = tracks.map((t) => new Map((t?.events ?? []).map((e) => [e.id, e])));
     const pendingTie = new Map<string, StaveNote>();
     const sysNotes: { note: StaveNote; ev: NoteEvent }[][] = refs.map(() => []);
-    const staffTop = (i: number) => sys.y + i * plan.staffDist;
+    const staffTop = (i: number) => sys.y + (sys.tops?.[i] ?? i * plan.staffDist);
     const sysBottom = staffTop(refs.length - 1) + 40;
     let firstStaves: Stave[] = [];
 

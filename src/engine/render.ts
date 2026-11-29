@@ -119,7 +119,7 @@ export function drawPageSolfa(plan: Plan, project: Project, pageIdx: number, hos
     const tracks = refs.map((r) => flow.tracks[r.key]);
     const allBars = barMap(flow);
     const evMaps = tracks.map((t) => new Map((t?.events ?? []).map((e) => [e.id, e])));
-    const staffTop = (i: number) => sys.y + i * plan.staffDist;
+    const staffTop = (i: number) => sys.y + (sys.tops?.[i] ?? i * plan.staffDist);
     const sysBottom = staffTop(refs.length - 1) + 40;
     const pendingTie = new Map<string, Laid>();
 
@@ -511,6 +511,7 @@ export function drawPageSolfa(plan: Plan, project: Project, pageIdx: number, hos
         }
 
         /* articulations + lyrics */
+        let lyricBase: number | null = null;
         for (const l of laids) {
           if (!l.ev || !l.tok.first) continue;
           const top = staffTop(si);
@@ -527,7 +528,8 @@ export function drawPageSolfa(plan: Plan, project: Project, pageIdx: number, hos
           if (l.ev.lyric) {
             // under the lowest ink of this bar's staff, and on one line for the whole bar
             const low = Math.max(staffTop(si) + 40, ...laids.flatMap((q) => [...q.heads.map((h) => h.y + 6), q.tip ?? -Infinity]));
-            txt(svg, l.x + l.headW / 2, low + 20, l.ev.lyric, 't-lyric', 'middle');
+            lyricBase = low + 20;
+            txt(svg, l.x + l.headW / 2, lyricBase, l.ev.lyric, 't-lyric', 'middle');
           }
         }
 
@@ -594,7 +596,9 @@ export function drawPageSolfa(plan: Plan, project: Project, pageIdx: number, hos
           const own = prop(d.id);
           if (own.hidden) continue;
           const low = tokens.reduce((m, t) => (Math.abs(t.pos - d.pos) < val(8) ? Math.max(m, t.y + t.h) : m), gBar.bottom);
-          txt(svg, xAt(gBar, d.pos) + 4 + (own.dx ?? 0), Math.max(gBar.bottom + 32, low + 24) + (own.dy ?? 0), dynGlyphs(d.text), 't-dyn', 'middle', { dyn: d.id });
+          // below the lyric row when the bar has one
+          const y = Math.max(gBar.bottom + 32, low + 24, lyricBase !== null ? lyricBase + 16 : -Infinity);
+          txt(svg, xAt(gBar, d.pos) + 4 + (own.dx ?? 0), y + (own.dy ?? 0), dynGlyphs(d.text), 't-dyn', 'middle', { dyn: d.id });
         }
       });
 
