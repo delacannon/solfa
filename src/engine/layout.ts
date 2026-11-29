@@ -1,6 +1,6 @@
 import { instrument } from '../model/instruments';
 import { colExtra } from './spacing';
-import { barMap, type BarInfo } from '../model/time';
+import { barAt, barMap, type BarInfo } from '../model/time';
 import { baseClef, staffShift, toWritten, writtenFifths } from '../model/transpose';
 import { WHOLE, staffKey, val, type Clef, type Flow, type Instrument, type Interval, type Layout, type NoteEvent, type PageSize, type Project } from '../model/types';
 import { notateStaff, type Token } from './notate';
@@ -32,6 +32,8 @@ interface BarPlan {
   showTime: boolean;
   showKey: boolean;
   prevFifths: number;
+  /** a multi-bar rest standing for this many empty bars (parts) */
+  multi?: number;
 }
 
 interface SystemPlan {
@@ -208,6 +210,42 @@ export function computePlan(project: Project, layout: Layout): Plan {
         prevFifths: i > 0 ? bars[i - 1].fifths : 0,
       };
     });
+    // parts: runs of two or more silent bars collapse into one multi-bar rest
+    if (isPart) {
+      const busy = new Set<number>([0, ...flow.breaks]);
+      for (const st of staves)
+        for (const e of flow.tracks[st.key]?.events ?? []) {
+          const a = barAt(bars, e.pos).index;
+          const b = barAt(bars, Math.max(e.pos, e.pos + e.dur - 1)).index;
+          for (let i = a; i <= b; i++) busy.add(i);
+        }
+      for (const st of staves) for (const c of flow.tracks[st.key]?.clefs ?? []) busy.add(c.bar);
+      for (const list of [flow.meters, flow.keys, flow.tempos]) for (const c of list) busy.add(c.bar);
+      for (const r of flow.repeats ?? []) busy.add(r.bar);
+      for (const e of flow.endings ?? []) for (let i = e.from; i < e.to; i++) busy.add(i);
+      for (const m of flow.marks ?? []) busy.add(m.bar);
+      for (const h of flow.harmony ?? []) busy.add(barAt(bars, h.pos).index);
+      for (let i = 0; i < plans.length; ) {
+        let j = i;
+        while (j < plans.length && !busy.has(plans[j].info.index) && !(j > i && flow.breaks.includes(plans[j].info.index))) j++;
+        const count = j - i;
+        if (count >= 2) {
+          const first = plans[i];
+          const len = plans.slice(i, j).reduce((a, b) => a + b.info.len, 0);
+          const info = { ...first.info, len };
+          const merged: BarPlan = {
+            ...first,
+            info,
+            multi: count,
+            natural: (60 + Math.min(40, count * 4)) * o.spacing,
+            last: plans[j - 1].last,
+            tokens: staves.map(() => [{ evId: null, pos: info.start, dur: len, rest: true, base: WHOLE, dots: 0 as const, tiePrev: false, tieNext: false, first: false, fullBar: true, voice: 0 }]),
+          };
+          plans.splice(i, count, merged);
+          i++;
+        } else i = Math.max(j, i + 1);
+      }
+    }
     const widest = (fifths: number) =>
       Math.max(...staves.map((st) => Math.abs(writtenFifths(fifths, staffShift(st.ins, st.clef, !!o.transposed)))));
     const clefBars = new Set(staves.flatMap((st) => (flow.tracks[st.key]?.clefs ?? []).map((c) => c.bar)));

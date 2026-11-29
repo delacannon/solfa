@@ -128,6 +128,21 @@ export interface Repeat {
   end?: boolean;
 }
 
+/** A repeat ending (volta): bars [from, to) played only on that pass through the repeat. */
+export interface Ending {
+  id: string;
+  from: number;
+  to: number;
+  pass: number;
+}
+
+/** A rehearsal mark: a boxed label at the start of a bar. */
+export interface Mark {
+  id: string;
+  bar: number;
+  label: string;
+}
+
 export interface Flow {
   id: string;
   title: string;
@@ -144,6 +159,10 @@ export interface Flow {
   pickup?: number;
   /** repeat barlines: `start` at the left of a bar, `end` at its right */
   repeats?: Repeat[];
+  /** 1st / 2nd endings over bars of a repeated span */
+  endings?: Ending[];
+  /** rehearsal marks */
+  marks?: Mark[];
 }
 
 /** `treble8vb`: treble clef sounding an octave lower (tenor voice). */

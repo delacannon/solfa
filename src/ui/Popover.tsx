@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import { DYNAMICS } from '../model/dynamics';
 import { parseKey } from '../model/pitch';
 import { parseSpan, spanLabel } from '../model/spanners';
-import { cmd, type PopKind } from '../store';
+import { activeFlow, cmd, type PopKind } from '../store';
 
 interface Spec {
   title: string;
@@ -23,6 +23,15 @@ const defaultNormal = (actual: number) => (actual === 2 || actual === 4 ? 3 : 2 
 const DYN = /^(p{1,3}|f{1,3}|mp|mf|sf|sfz|fp|fz)$/;
 /** `<`, `>` with optional dynamics at either end: `p<f`, `mf>pp`. */
 const HAIRPIN = /^(p{1,3}|f{1,3}|mp|mf|sfz?|fp)?([<>])(p{1,3}|f{1,3}|mp|mf|sfz?|fp)?$/;
+
+/** The next unused rehearsal letter of the active flow: A, B … Z, AA … */
+function nextMark(): string {
+  const used = new Set((activeFlow().marks ?? []).map((m) => m.label));
+  for (let n = 0; ; n++) {
+    const label = (n >= 26 ? String.fromCharCode(65 + Math.floor(n / 26) - 1) : '') + String.fromCharCode(65 + (n % 26));
+    if (!used.has(label)) return label;
+  }
+}
 
 const SPECS: Record<PopKind, Spec> = {
   dynamics: {
@@ -130,6 +139,14 @@ const SPECS: Record<PopKind, Spec> = {
       return `${m[1]} notes in the time of ${n} of the armed value`;
     },
   },
+  rehearsal: {
+    title: 'Rehearsal mark',
+    icon: 'A',
+    placeholder: nextMark(),
+    hint: 'a letter or number at this bar · empty removes it',
+    chips: [],
+    apply: (t) => (cmd.setMark(t.trim()), true),
+  },
   lyrics: {
     title: 'Lyric',
     icon: '',
@@ -142,7 +159,7 @@ const SPECS: Record<PopKind, Spec> = {
 };
 
 export function Popover({ kind, left, top }: { kind: PopKind; left: number; top: number }) {
-  const spec = SPECS[kind];
+  const spec = kind === 'rehearsal' ? { ...SPECS.rehearsal, placeholder: nextMark(), chips: [nextMark()] } : SPECS[kind];
   const [text, setText] = useState('');
   const [bad, setBad] = useState(false);
   const [hover, setHover] = useState<string | null>(null);

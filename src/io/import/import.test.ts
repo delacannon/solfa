@@ -2,6 +2,7 @@
 import { describe, expect, it } from 'vitest';
 import { demoProject, harmonyExampleProject, twoPagePianoProject } from '../../model/factory';
 import { barMap, flowLength, playOrder } from '../../model/time';
+import { computePlan } from '../../engine/layout';
 import { instrument } from '../../model/instruments';
 import { midiOf } from '../../model/pitch';
 import { TPQ, TPQ_V1, type Flow, type Project } from '../../model/types';
@@ -237,6 +238,63 @@ describe('MuseScore import', () => {
       [480, 96, [41], undefined],
     ]);
     expect(lh.events[1].pitches[0]).toEqual({ step: 3, alter: 1, octave: 3 });
+  });
+});
+
+describe('endings, marks and multi-bar rests', () => {
+  it('plays a first ending once and runs into the second', () => {
+    const f = demoProject().flows[0];
+    const q = TPQ;
+    f.repeats = [{ bar: 0, start: true }, { bar: 3, end: true }];
+    f.endings = [
+      { id: 'v1', from: 2, to: 4, pass: 1 },
+      { id: 'v2', from: 4, to: 5, pass: 2 },
+    ];
+    const bars = barMap(f);
+    // bars: 0 1 [2 3] :| back, 0 1, skip 2-3, land on 4...
+    expect(playOrder(f, bars)).toEqual([
+      { from: 0, to: 16 * q },
+      { from: 0, to: 8 * q },
+      { from: 16 * q, to: flowLength(bars) },
+    ]);
+  });
+
+  it('round-trips endings and rehearsal marks through MusicXML', () => {
+    const src = demoProject();
+    const f = src.flows[0];
+    f.repeats = [{ bar: 0, start: true }, { bar: 3, end: true }];
+    f.endings = [
+      { id: 'a', from: 2, to: 4, pass: 1 },
+      { id: 'b', from: 4, to: 6, pass: 2 },
+    ];
+    f.marks = [
+      { id: 'm1', bar: 0, label: 'A' },
+      { id: 'm2', bar: 4, label: 'B' },
+    ];
+    const { project } = buildProject(parseMusicXml(toMusicXml(src, f)));
+    const g = project.flows[0];
+    expect(g.endings?.map((e) => [e.from, e.to, e.pass])).toEqual([[2, 4, 1], [4, 6, 2]]);
+    expect(g.marks?.map((m) => [m.bar, m.label])).toEqual([[0, 'A'], [4, 'B']]);
+  });
+
+  it('collapses silent bars of a part into one multi-bar rest', () => {
+    const p = demoProject();
+    const f = p.flows[0];
+    const fl = `${p.players[0].id}:0`;
+    // flute silent after bar 2: clear events from bar 3 on
+    const q = TPQ;
+    f.tracks[fl].events = f.tracks[fl].events.filter((e) => e.pos < 8 * q);
+    f.tracks[fl].spanners = [];
+    f.tracks[fl].dynamics = f.tracks[fl].dynamics.filter((d) => d.pos < 8 * q);
+    const part = p.layouts.find((l) => l.kind === 'part' && l.playerIds[0] === p.players[0].id)!;
+    const plan = computePlan(p, part);
+    const bars = plan.pages.flatMap((pg) => pg.systems.flatMap((sy) => sy.bars));
+    const multi = bars.find((b) => b.multi);
+    expect(multi?.multi).toBe(6);
+    expect(bars.length).toBe(3);
+    // the full score keeps every bar
+    const score = computePlan(p, p.layouts[0]);
+    expect(score.pages.flatMap((pg) => pg.systems.flatMap((sy) => sy.bars)).every((b) => !b.multi)).toBe(true);
   });
 });
 

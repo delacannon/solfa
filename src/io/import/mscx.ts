@@ -125,6 +125,8 @@ export function parseMscx(src: string): RawScore {
     };
     /** voice-level lines still open, by type and staff */
     const openLines = new Map<string, RawSpan>();
+    /** open 1st / 2nd ending brackets, by staff */
+    const openVolta = new Map<number, { from: number; pass: number }>();
     for (const c of ins ? kids(ins, 'clef') : []) {
       const clef = clefFrom(c.textContent?.trim() ?? '');
       if (clef) part.clefs[Number(c.getAttribute('staff') ?? 1) - 1] = clef;
@@ -181,9 +183,24 @@ export function parseMscx(src: string): RawScore {
               case 'Fermata':
                 fermata = true;
                 break;
+              case 'RehearsalMark': {
+                const label = plain(str(el, 'text'));
+                if (label && !(score.marks ??= []).some((m) => m.bar === bar)) score.marks.push({ bar, label });
+                break;
+              }
               case 'Spanner': {
                 // voice-level lines: a start element (with the line and `next`) and an end element (with `prev`)
                 const type = el.getAttribute('type') ?? '';
+                if (type === 'Volta') {
+                  const body = kid(el, 'Volta');
+                  if (body) openVolta.set(staff, { from: bar, pass: Math.max(1, parseInt(str(body, 'endings').split(/[,\s]+/)[0]) || 1) });
+                  else if (kid(el, 'prev')) {
+                    const open = openVolta.get(staff);
+                    if (open) (score.endings ??= []).push({ ...open, to: cur > 0 ? bar + 1 : bar });
+                    openVolta.delete(staff);
+                  }
+                  break;
+                }
                 const kind = MS_SPANS[type];
                 if (!kind) break;
                 const id = `${type}:${staff}`;

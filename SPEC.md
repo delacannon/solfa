@@ -109,7 +109,10 @@ system/page casting-off, playback schedule.
 - [x] Delete / Backspace with bars marked (Shift + click range, or one clicked bar) empties them.
 - [x] Note input state shown as a pill over the score and an outline; Esc always leaves it.
 - [x] Pickup bar (anacrusis): a short first bar, set per flow in Setup (*Pickup*, in quarter notes); not counted in bar numbers; beamed as the tail of a full bar. MusicXML both ways (`implicit`), MuseScore in.
-- [x] Repeat barlines: start / end per bar (right-click a bar, or palette); drawn, played twice, MusicXML both ways, MuseScore in. No endings (1st / 2nd time) yet.
+- [x] Repeat barlines: start / end per bar (right-click a bar, or palette); drawn, played twice, MusicXML both ways, MuseScore in.
+- [x] 1st / 2nd endings (voltas) over marked bars (palette); drawn as brackets, playback skips the first ending on the repeat, MusicXML both ways, MuseScore (Volta) in.
+- [x] Rehearsal marks (`Shift+A`, next free letter suggested); boxed above the system, MusicXML both ways, MuseScore in.
+- [x] Multi-bar rests in parts: runs of silent bars collapse to one bar with the H-bar and count (automatic, score layouts keep every bar).
 - [ ] PNG/SVG per page, batch part export, booklet/spreads.
 
 ## 4. Engraving engine

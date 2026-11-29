@@ -87,6 +87,8 @@ export interface RawScore {
   /** length in ticks of a short first bar, 0 for none */
   pickup?: number;
   repeats?: { bar: number; start?: boolean; end?: boolean }[];
+  endings?: { from: number; to: number; pass: number }[];
+  marks?: { bar: number; label: string }[];
   /** things the parser had to skip, keyed by label */
   skipped: Record<string, number>;
 }
@@ -295,6 +297,10 @@ export function buildProject(raw: RawScore): Imported {
   const reps = new Map<number, { bar: number; start?: boolean; end?: boolean }>();
   for (const r of raw.repeats ?? []) if (r.bar >= 0 && r.bar < flow.bars) reps.set(r.bar, { ...reps.get(r.bar), ...r });
   if (reps.size) flow.repeats = [...reps.values()].sort((a, b) => a.bar - b.bar);
+  const ends = (raw.endings ?? []).filter((e) => e.from >= 0 && e.from < e.to && e.to <= flow.bars && e.pass >= 1 && e.pass <= 9);
+  if (ends.length) flow.endings = ends.map((e) => ({ id: uid('v'), ...e })).sort((a, b) => a.from - b.from);
+  const marks = (raw.marks ?? []).filter((m) => m.bar >= 0 && m.bar < flow.bars && m.label);
+  if (marks.length) flow.marks = marks.map((m) => ({ id: uid('m'), ...m })).sort((a, b) => a.bar - b.bar);
   flow.keys = first(raw.keys, { bar: 0, fifths: 0 }).map((k) => ({ ...k, fifths: Math.max(-7, Math.min(7, k.fifths)) }));
   flow.tempos = first(raw.tempos, { bar: 0, bpm: 96 }).map((t) => ({ ...t, bpm: Math.max(20, Math.min(300, Math.round(t.bpm))) }));
 

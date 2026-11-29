@@ -43,8 +43,15 @@ export function toMusicXml(project: Project, flow: Flow): string {
     x.push(`<part id="P${pi + 1}">`);
     for (const b of bars) {
       const rep = flow.repeats?.find((r) => r.bar === b.index);
+      const endStart = flow.endings?.find((e) => e.from === b.index);
+      const endStop = flow.endings?.find((e) => e.to === b.index + 1);
       x.push(`<measure number="${b.number}"${b.lead ? ' implicit="yes"' : ''}>`);
-      if (rep?.start) x.push('<barline location="left"><bar-style>heavy-light</bar-style><repeat direction="forward"/></barline>');
+      if (rep?.start || endStart)
+        x.push(
+          `<barline location="left">${rep?.start ? '<bar-style>heavy-light</bar-style>' : ''}${endStart ? `<ending type="start" number="${endStart.pass}">${endStart.pass}.</ending>` : ''}${rep?.start ? '<repeat direction="forward"/>' : ''}</barline>`,
+        );
+      const mark = pi === 0 ? flow.marks?.find((m) => m.bar === b.index) : undefined;
+      if (mark) x.push(`<direction placement="above"><direction-type><rehearsal>${esc(mark.label)}</rehearsal></direction-type></direction>`);
       const clefNow = ins.staves.map((c, i) => clefAt(flow.tracks[`${pl.id}:${i}`], b.index, c));
       const clefChange = b.index > 0 && ins.staves.some((c, i) => clefNow[i] !== clefAt(flow.tracks[`${pl.id}:${i}`], b.index - 1, c));
       if (b.index === 0 || b.meterChange || b.keyChange || clefChange) {
@@ -154,7 +161,10 @@ export function toMusicXml(project: Project, flow: Flow): string {
           if (v === voices[0]) x.push(...dirAt(b.start + b.len, b.start + b.len + 1, b.start + b.len));
         }
       });
-      if (rep?.end) x.push('<barline location="right"><bar-style>light-heavy</bar-style><repeat direction="backward"/></barline>');
+      if (rep?.end || endStop)
+        x.push(
+          `<barline location="right">${rep?.end ? '<bar-style>light-heavy</bar-style>' : ''}${endStop ? `<ending type="${endStop.pass === 1 ? 'stop' : 'discontinue'}" number="${endStop.pass}"/>` : ''}${rep?.end ? '<repeat direction="backward"/>' : ''}</barline>`,
+        );
       x.push('</measure>');
     }
     x.push('</part>');

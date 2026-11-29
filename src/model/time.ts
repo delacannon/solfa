@@ -98,25 +98,44 @@ export function posAtSeconds(flow: Flow, bars: BarInfo[], sec: number): number {
 
 /**
  * The order playback walks the flow in: straight through, taking each repeated section twice.
- * A repeat end without a start goes back to the first full bar.
+ * A repeat end without a start goes back to the first full bar. On the second pass the bars of a
+ * first ending are skipped, so the music runs on into the second ending.
  */
 export function playOrder(flow: Flow, bars: BarInfo[]): { from: number; to: number }[] {
   const rep = flow.repeats ?? [];
-  const out: { from: number; to: number }[] = [];
+  const endings = flow.endings ?? [];
+  const segs: { from: number; to: number }[] = [];
   const taken = new Set<number>();
   let home = bars[0]?.lead ? 1 : 0;
   let segStart = 0;
+  let pass = 1;
+  let lastEnd = -1;
   for (let i = 0; i < bars.length; i++) {
+    // on a later pass, the bars of an earlier ending step aside
+    const skip = endings.find((e) => e.pass < pass && i >= e.from && i < e.to);
+    if (skip) {
+      if (bars[i].start > segStart) segs.push({ from: segStart, to: bars[i].start });
+      segStart = bars[Math.min(skip.to, bars.length - 1)].start;
+      if (skip.to >= bars.length) segStart = flowLength(bars);
+      i = skip.to - 1;
+      continue;
+    }
     const r = rep.find((x) => x.bar === i);
-    if (r?.start) home = i;
+    if (r?.start) {
+      home = i;
+      // a start seen again on the way back to an untaken ending keeps the second pass
+      if (i > lastEnd) pass = 1;
+    }
     if (r?.end && !taken.has(i)) {
       taken.add(i);
-      out.push({ from: segStart, to: bars[i].start + bars[i].len });
+      lastEnd = i;
+      segs.push({ from: segStart, to: bars[i].start + bars[i].len });
       segStart = bars[Math.min(home, i)].start;
+      pass = 2;
       i = Math.min(home, i) - 1;
     }
   }
   const total = flowLength(bars);
-  if (segStart < total) out.push({ from: segStart, to: total });
-  return out;
+  if (segStart < total) segs.push({ from: segStart, to: total });
+  return segs.filter((s) => s.to > s.from);
 }

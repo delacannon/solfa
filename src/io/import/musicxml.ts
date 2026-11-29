@@ -67,13 +67,33 @@ export function parseMusicXml(src: string): RawScore {
   const len0 = m0 ? (measureLength(m0) * TPQ) / (num(dig(m0, 'attributes'), 'divisions') ?? 1) : 0;
   if (len0 > 0 && len0 < full0 - 1) score.pickup = len0;
   score.repeats = [];
+  score.endings = [];
+  score.marks = [];
+  const openEnding = new Map<string, { from: number; pass: number }>();
   kids(partEls[0], 'measure').forEach((m, bar) => {
     for (const bl of kids(m, 'barline')) {
       const dir = kid(bl, 'repeat')?.getAttribute('direction');
       if (dir === 'forward') score.repeats!.push({ bar, start: true });
       if (dir === 'backward') score.repeats!.push({ bar, end: true });
+      for (const en of kids(bl, 'ending')) {
+        const number = (en.getAttribute('number') ?? '1').split(/[,\s]+/)[0];
+        const type = en.getAttribute('type');
+        if (type === 'start') openEnding.set(number, { from: bar, pass: Math.max(1, parseInt(number) || 1) });
+        else {
+          const open = openEnding.get(number);
+          if (open) score.endings!.push({ ...open, to: bar + 1 });
+          openEnding.delete(number);
+        }
+      }
     }
+    for (const d of kids(m, 'direction'))
+      for (const t of kids(d, 'direction-type')) {
+        const r = str(t, 'rehearsal');
+        if (r && !score.marks!.some((x) => x.bar === bar)) score.marks!.push({ bar, label: r });
+      }
   });
+  // an ending never closed runs to its own bar
+  for (const [, open] of openEnding) score.endings!.push({ ...open, to: open.from + 1 });
   const grid = barStarts(score.meters, score.bars, score.pickup);
 
   partEls.forEach((partEl, pi) => {

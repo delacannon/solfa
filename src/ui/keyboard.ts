@@ -6,7 +6,7 @@ import { DURS } from './bits';
 
 const MODES: Mode[] = ['setup', 'write', 'engrave', 'play', 'print'];
 const DUR_KEYS: Record<string, number> = Object.fromEntries(DURS.map((d) => [d.key, d.base]));
-const POP_KEYS: Record<string, PopKind> = { D: 'dynamics', M: 'meter', K: 'key', T: 'tempo', B: 'bars', L: 'lyrics', O: 'lines' };
+const POP_KEYS: Record<string, PopKind> = { D: 'dynamics', M: 'meter', K: 'key', T: 'tempo', B: 'bars', L: 'lyrics', O: 'lines', A: 'rehearsal' };
 const ARTIC_KEYS: Record<string, Artic> = { ']': 'staccato', '[': 'accent', "'": 'tenuto', '\\': 'marcato' };
 const STEP: Record<string, number> = { c: 0, d: 1, e: 2, f: 3, g: 4, a: 5, b: 6 };
 

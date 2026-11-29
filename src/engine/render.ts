@@ -222,6 +222,43 @@ export function drawPageSolfa(plan: Plan, project: Project, pageIdx: number, hos
       }
       const noteX = Math.max(headerX + 4, bar.x + bar.pad * 0.9);
 
+      /* a multi-bar rest: the H-bar and its count stand for the whole silent stretch */
+      if (bar.multi) {
+        refs.forEach((r, si) => {
+          const top = staffTop(si);
+          const hx0 = noteX + 4;
+          const hx1 = bar.x + bar.w - 12;
+          rect(svg, hx0, top + 16, hx1 - hx0, 8);
+          line(svg, hx0, top + 10, hx0, top + 30, RULE.barline);
+          line(svg, hx1, top + 10, hx1, top + 30, RULE.barline);
+          const label = String(bar.multi).split('').map((c) => GLYPH.timeDigits[+c]).join('');
+          glyph(svg, (hx0 + hx1) / 2 - gw(label) / 2, top - 8, label);
+          shelves[si].add(hx0, hx1, top - 24, top + 30);
+          geo.bars.push({
+            flowId: flow.id,
+            staffKey: r.key,
+            bar: info.index,
+            start: info.start,
+            len: info.len,
+            x: bar.x,
+            w: bar.w,
+            noteX,
+            top,
+            bottom: top + 40,
+            sysTop: sys.y,
+            sysBottom,
+            page: pageIdx,
+            tokens: [{ evId: null, flowId: flow.id, staffKey: r.key, pos: info.start, dur: info.len, rest: true, fullBar: true, voice: 0, x: (hx0 + hx1) / 2, y: top + 10, w: 20, h: 20, page: pageIdx }],
+            clef: clefs[si],
+            shift: shifts[si],
+            fifths: fifths[si],
+            tuplets: [],
+          });
+        });
+        if (bar.first && info.index > 0 && plan.barNumbers) txt(svg, bar.x + 16, sys.y - 16, String(info.number), 't-barno');
+        return;
+      }
+
       /* rhythmic columns shared by the staves of this bar */
       const cols = new Map<number, number>();
       bar.tokens.forEach((staffToks, si) =>
@@ -641,6 +678,33 @@ export function drawPageSolfa(plan: Plan, project: Project, pageIdx: number, hos
       }
       if (bar.first && info.index > 0 && plan.barNumbers) txt(svg, bar.x + 16, sys.y - 16, String(info.number), 't-barno');
     });
+
+    /* 1st / 2nd endings: a bracket over the top staff */
+    const topBars = () => geo.bars.filter((b) => b.page === pageIdx && b.flowId === flow.id && b.staffKey === refs[0].key && b.sysTop === sys.y);
+    for (const e of flow.endings ?? []) {
+      const inSys = topBars().filter((b) => b.bar >= e.from && b.bar < e.to);
+      if (!inSys.length) continue;
+      const x0 = inSys[0].x + (inSys[0].bar === e.from ? 2 : 0);
+      const closed = e.pass === 1 && inSys[inSys.length - 1].bar === e.to - 1;
+      const x1 = inSys[inSys.length - 1].x + inSys[inSys.length - 1].w - 2;
+      const y = Math.min(sys.y - 26, shelves[0].aboveAt(x0, x1) - 14);
+      if (inSys[0].bar === e.from) line(svg, x0, y, x0, y + 14, 1.3);
+      line(svg, x0, y, x1, y, 1.3);
+      if (closed) line(svg, x1, y, x1, y + 14, 1.3);
+      if (inSys[0].bar === e.from) txt(svg, x0 + 6, y + 13, `${e.pass}.`, 't-ending');
+      shelves[0].add(x0, x1, y - 4, y + 15);
+    }
+
+    /* rehearsal marks: a boxed label at the bar's start */
+    for (const m of flow.marks ?? []) {
+      const b = topBars().find((q) => q.bar === m.bar);
+      if (!b) continue;
+      const w = Math.max(20, m.label.length * 11 + 10);
+      const y = Math.min(sys.y - 28, shelves[0].aboveAt(b.x - 2, b.x + w) - 16);
+      el(svg, 'rect', { x: b.x - 1, y: y - 15, width: w, height: 21, fill: 'none', stroke: INK, 'stroke-width': 1.4, rx: 2 });
+      txt(svg, b.x - 1 + w / 2, y + 1, m.label, 't-mark', 'middle');
+      shelves[0].add(b.x - 2, b.x + w, y - 17, y + 6);
+    }
 
     /* lyrics: one row per staff, under the system's whole ink profile */
     const x0all = sys.bars[0]?.x ?? sys.x;

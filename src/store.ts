@@ -24,7 +24,7 @@ export interface Caret {
   staffKey: string;
   pos: number;
 }
-export type PopKind = 'dynamics' | 'meter' | 'key' | 'tempo' | 'bars' | 'lyrics' | 'tuplet' | 'lines';
+export type PopKind = 'dynamics' | 'meter' | 'key' | 'tempo' | 'bars' | 'lyrics' | 'tuplet' | 'lines' | 'rehearsal';
 
 interface UIState {
   mode: Mode;
@@ -1399,6 +1399,39 @@ export const cmd = {
       const rest = (f.repeats ?? []).filter((r) => r.bar !== bar);
       f.repeats = [...rest, ...(next.start || next.end ? [next] : [])].sort((x, y) => x.bar - y.bar);
       if (!f.repeats.length) delete f.repeats;
+    });
+  },
+  /**
+   * Put a 1st or 2nd ending over the marked bars (Shift+click range, or the bar at the caret / spot).
+   * The same ending there again removes it.
+   */
+  toggleEnding(pass: 1 | 2) {
+    const s = get();
+    const a = anchor(s);
+    if (!a) return toast('Click a bar (or Shift+click a range) first');
+    const flow0 = flowOf(s.project, a.flowId);
+    const bars = barMap(flow0);
+    const loop = s.loop && s.loop.flowId === a.flowId ? s.loop : null;
+    const from = loop ? loop.from : barAt(bars, Math.min(a.pos, flowLength(bars) - 1)).index;
+    const to = (loop ? loop.to : from) + 1;
+    mutate((p) => {
+      const f = flowOf(p, a.flowId);
+      const same = f.endings?.find((e) => e.from === from && e.to === to && e.pass === pass);
+      // an ending may not overlap another: the new one pushes overlaps out
+      f.endings = [...(f.endings ?? []).filter((e) => e !== same && (e.to <= from || e.from >= to)), ...(same ? [] : [{ id: uid('v'), from, to, pass }])].sort((x, y) => x.from - y.from);
+      if (!f.endings.length) delete f.endings;
+    });
+    toast(`${pass === 1 ? '1st' : '2nd'} ending ${from === to - 1 ? `on bar ${from + 1}` : `over bars ${from + 1}–${to}`}`);
+  },
+  /** A rehearsal mark at the bar of the caret / spot; empty text removes it. */
+  setMark(label: string) {
+    const a = anchor();
+    if (!a) return;
+    mutate((p) => {
+      const f = flowOf(p, a.flowId);
+      const bar = barAt(barMap(f), Math.min(a.pos, flowLength(barMap(f)) - 1)).index;
+      f.marks = [...(f.marks ?? []).filter((m) => m.bar !== bar), ...(label ? [{ id: uid('m'), bar, label }] : [])].sort((x, y) => x.bar - y.bar);
+      if (!f.marks.length) delete f.marks;
     });
   },
   toggleBreak() {

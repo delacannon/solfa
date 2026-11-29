@@ -600,6 +600,17 @@ button:disabled {
   font-size: 40px;
 }
 
+.page-ink text.t-ending {
+  font-family: 'Academico', serif;
+  font-size: 13px;
+  font-weight: bold;
+}
+.page-ink text.t-mark {
+  font-family: 'Academico', serif;
+  font-size: 16px;
+  font-weight: bold;
+}
+
 /* spanners: strokes stay strokes when selected, the click box stays invisible */
 .page-ink .span {
   cursor: pointer;
