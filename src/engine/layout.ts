@@ -148,6 +148,7 @@ function inkExtents(flow: Flow, st: StaffRef, from: number, to: number, transpos
   below += dyn ? 30 : 0;
   const ott = (track?.spanners ?? []).some((s) => s.kind === 'ottava' && (s.octaves ?? 1) > 0 && s.from < to && s.to > from);
   if (ott) above += 16;
+  if ((track?.ossia ?? []).some((os) => os.events.some((e) => e.pos < to && e.pos + e.dur > from))) above += 55;
   return { above, below };
 }
 

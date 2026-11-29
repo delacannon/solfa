@@ -223,7 +223,10 @@ export function parseMusicXml(src: string): RawScore {
             const kindEl = kid(el, 'kind');
             const q = qualityOf(kindEl?.textContent?.trim() ?? 'major', kindEl?.getAttribute('text') ?? undefined);
             const bs = str(el, 'bass', 'bass-step');
-            const text = `${rs}${alt(num(el, 'root', 'root-alter'))}${q}${bs ? `/${bs}${alt(num(el, 'bass', 'bass-alter'))}` : ''}`;
+            const text =
+              q === '/'
+                ? `/${rs}${alt(num(el, 'root', 'root-alter'))}` // bass-only continuation
+                : `${rs}${alt(num(el, 'root', 'root-alter'))}${q}${bs ? `/${bs}${alt(num(el, 'bass', 'bass-alter'))}` : ''}`;
             const c = parseChordName(text);
             if (c) (score.harmony ??= []).push({ pos: base + cur + ((num(el, 'offset') ?? 0) * TPQ) / div, name: c.name });
             break;

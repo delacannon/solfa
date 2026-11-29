@@ -79,6 +79,22 @@ export interface Figure {
   text: string;
 }
 
+/** An ossia: an alternative reading drawn on a small staff above the host for some bars. */
+export interface Ossia {
+  id: string;
+  fromBar: number;
+  /** exclusive */
+  toBar: number;
+  events: NoteEvent[];
+}
+
+/** A stretch of bars where a section divides; `toBar` exclusive. */
+export interface DivRange {
+  id: string;
+  fromBar: number;
+  toBar: number;
+}
+
 /** A cue: another player's music shown small on this staff while it rests (visual only). */
 export interface Cue {
   id: string;
@@ -126,6 +142,9 @@ export interface Track {
   techniques?: Technique[];
   figures?: Figure[];
   cues?: Cue[];
+  /** divisi passages of a section player's staff: voice 0 = div. 1, voice 1 = div. 2 */
+  divisi?: DivRange[];
+  ossia?: Ossia[];
   /** clef changes at barlines; before the first one the instrument's own clef applies */
   clefs?: ClefChange[];
 }
@@ -277,6 +296,8 @@ export interface Player {
   volume: number;
   mute: boolean;
   solo: boolean;
+  /** a section (Violins 1, choir sopranos) rather than one person; sections can divide (divisi) */
+  section?: boolean;
 }
 
 export type PageSize = 'A4' | 'A3' | 'Letter' | 'B4';
@@ -307,6 +328,8 @@ export interface LayoutOptions {
   frames?: TextFrame[];
   /** players of the same single-staff instrument share one staff in this layout */
   condensed?: boolean;
+  /** engrave section players' divisi passages as separate div. 1 / div. 2 staves */
+  divisi?: boolean;
 }
 
 /** A text frame pinned to a page of one layout. */

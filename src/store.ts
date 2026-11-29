@@ -1540,6 +1540,62 @@ export const cmd = {
     });
     return true;
   },
+  /** Copy the selected notes into a new ossia staff over those bars (an alternative reading). */
+  createOssia() {
+    const s = get();
+    const ls = s.sel.map((id) => locate(s.project, id)).filter((x): x is Located => !!x);
+    if (!ls.length) return toast('Select the notes the ossia starts from');
+    const key = ls[0].key;
+    const flowId = ls[0].flow.id;
+    const evs = ls.filter((l) => l.key === key).map((l) => l.ev);
+    const bars = barMap(ls[0].flow);
+    const fromBar = barAt(bars, Math.min(...evs.map((e) => e.pos))).index;
+    const toBar = barAt(bars, Math.min(Math.max(...evs.map((e) => e.pos + e.dur - 1)), flowLength(bars) - 1)).index + 1;
+    mutate((p) => {
+      const t = flowOf(p, flowId).tracks[key];
+      if (!t) return;
+      const events = evs.map((e) => ({ ...e, id: uid('oe'), voice: undefined })).sort((x, y) => x.pos - y.pos);
+      t.ossia = [...(t.ossia ?? []).filter((os) => os.toBar <= fromBar || os.fromBar >= toBar), { id: uid('os'), fromBar, toBar, events }].sort(
+        (x, y) => x.fromBar - y.fromBar,
+      );
+    });
+    toast('Ossia added above the staff — re-create it to change its notes');
+  },
+  /** Remove the ossia over the bar at the caret / selection / spot. */
+  removeOssia() {
+    const a = anchor();
+    if (!a) return;
+    mutate((p) => {
+      const f = flowOf(p, a.flowId);
+      const t = f.tracks[a.staffKey];
+      if (!t?.ossia) return;
+      const bar = barAt(barMap(f), Math.min(a.pos, flowLength(barMap(f)) - 1)).index;
+      t.ossia = t.ossia.filter((os) => bar < os.fromBar || bar >= os.toBar);
+      if (!t.ossia.length) delete t.ossia;
+    });
+  },
+  /** Toggle a divisi passage over the selected bars of a section player's staff. */
+  toggleDivisi() {
+    const s = get();
+    const a = anchor();
+    if (!a) return;
+    const player = s.project.players.find((p) => p.id === a.staffKey.split(':')[0]);
+    if (!player?.section) return toast('Divisi needs a section player — mark it in Setup');
+    const flow = flowOf(s.project, a.flowId);
+    const bars = barMap(flow);
+    const ls = s.sel.map((id) => locate(s.project, id)).filter((x): x is Located => !!x && x.key === a.staffKey);
+    const positions = ls.length ? ls.map((l) => l.ev.pos) : [a.pos];
+    const fromBar = barAt(bars, Math.min(...positions)).index;
+    const toBar = barAt(bars, Math.min(Math.max(...positions), flowLength(bars) - 1)).index + 1;
+    mutate((p) => {
+      const t = flowOf(p, a.flowId).tracks[a.staffKey];
+      if (!t) return;
+      const hit = (t.divisi ?? []).filter((r) => r.fromBar < toBar && r.toBar > fromBar);
+      t.divisi = hit.length ? (t.divisi ?? []).filter((r) => !hit.includes(r)) : [...(t.divisi ?? []), { id: uid('dv'), fromBar, toBar }].sort((x, y) => x.fromBar - y.fromBar);
+      if (!t.divisi.length) delete t.divisi;
+    });
+    toast('Divisi: voice 1 = div. 1, voice 2 = div. 2 (V switches); engrave as two staves in Engrave options');
+  },
   /** Upsert (or with empty text, remove) a cue from another player, covering the bar at the caret / spot. */
   setCue(text: string) {
     const s = get();

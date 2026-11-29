@@ -85,6 +85,11 @@ export function toMusicXml(project: Project, flow: Flow): string {
           const c = parseChordName(h.name);
           if (!c) continue;
           const off = h.pos > b.start ? `<offset>${ticks(h.pos - b.start)}</offset>` : '';
+          if (h.name.startsWith('/')) {
+            // bass-only continuation (`/Bb`): root carries the bass, kind text marks the form
+            x.push(`<harmony><root><root-step>${STEP_NAMES[c.step]}</root-step>${c.alter ? `<root-alter>${c.alter}</root-alter>` : ''}</root><kind text="/">other</kind>${off}</harmony>`);
+            continue;
+          }
           const bass = c.bassStep !== undefined ? `<bass><bass-step>${STEP_NAMES[c.bassStep]}</bass-step>${c.bassAlter ? `<bass-alter>${c.bassAlter}</bass-alter>` : ''}</bass>` : '';
           x.push(
             `<harmony><root><root-step>${STEP_NAMES[c.step]}</root-step>${c.alter ? `<root-alter>${c.alter}</root-alter>` : ''}</root><kind text="${esc(c.quality)}">${kindOf(c.quality)}</kind>${bass}${off}</harmony>`,

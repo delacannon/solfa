@@ -9,7 +9,7 @@ import { keyAlter, sortPitches } from '../model/pitch';
 import { ottavaAt } from '../model/spanners';
 import { barMap } from '../model/time';
 import { clefAt, staffShift, toWritten, writtenFifths } from '../model/transpose';
-import { JUMP_TEXT, val, type Artic, type Clef, type Cue, type Flow, type NoteEvent, type Pitch, type Project } from '../model/types';
+import { JUMP_TEXT, val, type Artic, type Clef, type Cue, type Flow, type Ossia, type NoteEvent, type Pitch, type Project } from '../model/types';
 import { dynGlyphs, xAt, type BarGeo, type Geometry, type Plan, type TokenGeo } from './layout';
 import type { Token } from './notate';
 import { drawSpanners } from './spanners';
@@ -136,6 +136,7 @@ export function drawPageSolfa(plan: Plan, project: Project, pageIdx: number, hos
     const techQ: { si: number; gBar: BarGeo; t: { id: string; pos: number; text: string }; dx: number; dy: number }[] = [];
     const figQ: { si: number; gBar: BarGeo; f: { id: string; pos: number; text: string }; dx: number; dy: number }[] = [];
     const cueQ: { si: number; gBar: BarGeo; c: Cue; from: number; to: number }[] = [];
+    const ossiaQ: { si: number; gBar: BarGeo; o: Ossia }[] = [];
 
     sys.bars.forEach((bar) => {
       const { info } = bar;
@@ -716,6 +717,18 @@ export function drawPageSolfa(plan: Plan, project: Project, pageIdx: number, hos
           figQ.push({ si, gBar, f: q, dx: own.dx ?? 0, dy: own.dy ?? 0 });
         }
 
+        /* ossia bars queue for the end of the system */
+        for (const os of track?.ossia ?? []) {
+          if (info.index >= os.fromBar && info.index < os.toBar && os.events.length && !prop(os.id).hidden)
+            ossiaQ.push({ si, gBar, o: os });
+        }
+
+        /* divisi boundaries read as div. / unis. labels */
+        for (const r of track?.divisi ?? []) {
+          if (r.fromBar === info.index) techQ.push({ si, gBar, t: { id: `${r.id}~s`, pos: info.start, text: 'div.' }, dx: 0, dy: 0 });
+          if (r.toBar === info.index) techQ.push({ si, gBar, t: { id: `${r.id}~e`, pos: info.start, text: 'unis.' }, dx: 0, dy: 0 });
+        }
+
         /* cues: the source player's bar, small, while this staff rests */
         for (const c of track?.cues ?? []) {
           const from = Math.max(c.pos, info.start);
@@ -820,6 +833,37 @@ export function drawPageSolfa(plan: Plan, project: Project, pageIdx: number, hos
       const y = Math.min(q.gBar.top - 14, shelves[q.si].aboveAt(x - 4, x + w) - 8) + q.dy;
       txt(svg, x + q.dx, y, q.t.text, 't-tech', 'start', { tech: q.t.id });
       shelves[q.si].add(x - 4, x + w, y - 12, y + 3);
+    }
+
+    /* ossia: a small staff above the host with the alternative reading */
+    for (const oid of new Set(ossiaQ.map((q) => `${q.o.id}@${q.si}`))) {
+      const group = ossiaQ.filter((q) => `${q.o.id}@${q.si}` === oid);
+      const { si, o } = group[0];
+      const x0 = Math.min(...group.map((q) => q.gBar.x));
+      const x1 = Math.max(...group.map((q) => q.gBar.x + q.gBar.w));
+      const sp = 7; // small staff: 7 units between lines
+      const yBot = Math.min(staffTop(si) - 16, shelves[si].aboveAt(x0, x1) - 10);
+      const yTop = yBot - 4 * sp;
+      for (let i = 0; i < 5; i++) line(svg, x0, yTop + i * sp, x1, yTop + i * sp, RULE.staffLine * 0.8);
+      line(svg, x0, yTop, x0, yBot, RULE.barline);
+      line(svg, x1, yTop, x1, yBot, RULE.barline);
+      txt(svg, x0, yTop - 5, 'ossia', 't-tech', 'start', { ossia: o.id });
+      const clef = group[0].gBar.clef;
+      for (const q of group) {
+        const evs = o.events.filter((e) => e.pos >= q.gBar.start && e.pos < q.gBar.start + q.gBar.len);
+        for (const ev of evs) {
+          const x = xAt(q.gBar, ev.pos) + 2;
+          const ys = sortPitches(ev.pitches).map((p) => yTop + (yOf(clef, toWritten(p, q.gBar.shift, q.gBar.fifths)) * sp) / 10);
+          for (const y of ys) {
+            for (let ly = -sp; ly >= y - yTop + sp / 2; ly -= sp) line(svg, x - 3, yTop + ly, x + 10, yTop + ly, RULE.ledger * 0.8);
+            for (let ly = 5 * sp; ly <= y - yTop - sp / 2; ly += sp) line(svg, x - 3, yTop + ly, x + 10, yTop + ly, RULE.ledger * 0.8);
+            txt(svg, x, y, ev.dur >= val(1) ? GLYPH.headWhole : ev.dur >= val(2) ? GLYPH.headHalf : GLYPH.headBlack, 'mus grace');
+          }
+          if (ev.dur < val(1)) line(svg, x + 7, Math.min(...ys) - 18, x + 7, Math.max(...ys), RULE.stem * 0.8);
+          shelves[si].add(x - 2, x + 10, Math.min(...ys) - 20, Math.max(...ys) + 4);
+        }
+      }
+      shelves[si].add(x0, x1, yTop - 18, yBot + 4);
     }
 
     /* cues: source notes drawn grace-size on the resting staff */

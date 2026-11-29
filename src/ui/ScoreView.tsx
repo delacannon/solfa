@@ -10,6 +10,7 @@ import { DURS, Glyph, Kbd } from './bits';
 import { setGeometry } from './geoCache';
 import { drawPageSolfa } from '../engine/render';
 import { condenseProject } from '../model/condense';
+import { divideProject } from '../model/divide';
 import { Popover } from './Popover';
 
 interface Mark {
@@ -65,7 +66,11 @@ export function ScoreView({ interactive = true, guides = false }: { interactive?
   const mode = useStore((s) => s.mode);
   const loop = useStore((s) => s.loop);
 
-  const drawn = useMemo(() => (layout.opts.condensed ? condenseProject(project, layout) : { project, layout }), [project, layout]);
+  const drawn = useMemo(() => {
+    let d = layout.opts.condensed ? condenseProject(project, layout) : { project, layout };
+    if (layout.opts.divisi) d = divideProject(d.project, d.layout);
+    return d;
+  }, [project, layout]);
   const plan = useMemo(() => computePlan(drawn.project, drawn.layout), [drawn]);
   const hosts = useRef<(HTMLDivElement | null)[]>([]);
   const pageEls = useRef<(HTMLDivElement | null)[]>([]);
