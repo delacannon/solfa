@@ -1,5 +1,6 @@
 import { activeLayout, cmd, locateSpan, useStore, type PopKind } from '../store';
-import type { Artic, Mode } from '../model/types';
+import type { Artic, Mode, Ornament } from '../model/types';
+import { ORNAMENT_LABEL } from '../model/ornaments';
 import { file } from './actions';
 import { DURS } from './bits';
 
@@ -19,6 +20,10 @@ const POPS: [PopKind, string, string][] = [
   ['tempo', 'Change tempo…', 'Shift T'],
   ['bars', 'Add or remove bars…', 'Shift B'],
   ['lyrics', 'Add lyric…', 'Shift L'],
+  ['chord', 'Add chord symbol…', 'Shift Q'],
+  ['technique', 'Add playing technique…', 'Shift P'],
+  ['figure', 'Add figured bass…', 'Shift G'],
+  ['cue', 'Add cue from another player…', 'Shift U'],
 ];
 const ARTICS: [Artic, string][] = [
   ['staccato', ']'],
@@ -44,6 +49,7 @@ export function commands(): Command[] {
     { id: 'tie', title: 'Tie', group: 'Write', keys: 'T', run: write(cmd.tie) },
     { id: 'slur', title: 'Slur selected notes', group: 'Write', keys: 'S', run: write(cmd.slur) },
     ...ARTICS.map(([a, k]) => ({ id: `artic.${a}`, title: `Toggle ${a}`, group: 'Write', keys: k || undefined, run: write(() => cmd.toggleArtic(a)) })),
+    ...(Object.keys(ORNAMENT_LABEL) as Ornament[]).map((o) => ({ id: `orn.${o}`, title: `Toggle ${ORNAMENT_LABEL[o].toLowerCase()}`, group: 'Notations', run: write(() => void cmd.setOrnament(o)) })),
     ...POPS.map(([k, title, keys]) => ({ id: `pop.${k}`, title, group: 'Notations', keys, run: write(() => cmd.openPopover(k)) })),
     { id: 'break', title: 'Toggle system break at selection', group: 'Engrave', keys: 'Shift S', run: cmd.toggleBreak },
     { id: 'play', title: s.playing ? 'Stop playback' : 'Play from selection', group: 'Playback', keys: 'Space', run: () => cmd.togglePlay() },
@@ -60,6 +66,7 @@ export function commands(): Command[] {
     { id: 'write.triplet', title: 'Triplet at the caret', group: 'Write', run: write(() => cmd.triplet()) },
     { id: 'write.tuplet', title: 'Tuplet at the caret… (3:2, 5:4, 7:4)', group: 'Write', keys: ';', run: write(() => cmd.openPopover('tuplet')) },
     { id: 'write.insert', title: 'Insert mode on / off (push music right)', group: 'Write', keys: 'I', run: write(() => cmd.toggleInsert()) },
+    { id: 'write.repitch', title: 'Re-pitch mode on / off (letters change pitches, rhythm stays)', group: 'Write', keys: 'L', run: write(() => cmd.toggleRepitch()) },
     { id: 'write.grace', title: 'Grace notes on / off', group: 'Write', keys: '/', run: write(() => cmd.toggleGrace()) },
     ...[0, 1, 2, 3].map((v) => ({ id: `write.voice${v}`, title: `Voice ${v + 1} — write into it, or move the selection there`, group: 'Write', run: write(() => cmd.setVoice(v)) })),
     ...(['treble', 'bass', 'alto', 'tenor', 'treble8vb'] as const).map((c) => ({ id: `write.clef.${c}`, title: `Clef from this bar: ${c === 'treble8vb' ? 'treble, octave lower' : c}`, group: 'Notations', run: write(() => cmd.setClef(c)) })),

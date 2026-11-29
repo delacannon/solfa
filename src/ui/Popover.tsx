@@ -1,6 +1,9 @@
 import { useEffect, useRef, useState } from 'react';
 import { DYNAMICS } from '../model/dynamics';
 import { parseKey } from '../model/pitch';
+import { parseChordName } from '../model/chordsym';
+import { TECH_WORDS } from '../model/types';
+import { ORNAMENT_LABEL, parseOrnament } from '../model/ornaments';
 import { parseSpan, spanLabel } from '../model/spanners';
 import { activeFlow, cmd, type PopKind } from '../store';
 
@@ -109,13 +112,17 @@ const SPECS: Record<PopKind, Spec> = {
     title: 'Lines',
     icon: '\ue566',
     placeholder: '8va',
-    hint: '8va · 8vb · 15ma · ped · tr · gliss · < · > · line text · --dashed',
-    chips: ['8va', '8vb', '15ma', 'ped', 'tr', 'gliss', '<', '>'],
+    hint: '8va · 8vb · 15ma · ped · tr · gliss · < · > · line text · --dashed · mord · turn · trem3',
+    chips: ['8va', '8vb', 'ped', 'tr', 'gliss', '<', '>', 'mord', 'turn'],
     apply: (t) => {
+      const o = parseOrnament(t);
+      if (o) return cmd.setOrnament(o);
       const sp = parseSpan(t);
       return !!sp && cmd.addSpanner(sp);
     },
     describe: (t) => {
+      const o = parseOrnament(t);
+      if (o) return `${ORNAMENT_LABEL[o]} on the selected notes`;
       const sp = parseSpan(t);
       return sp ? `${spanLabel({ ...sp, id: '', from: 0, to: 0 })} over the selected notes` : null;
     },
@@ -146,6 +153,53 @@ const SPECS: Record<PopKind, Spec> = {
     hint: 'a letter or number at this bar · empty removes it',
     chips: [],
     apply: (t) => (cmd.setMark(t.trim()), true),
+  },
+  chord: {
+    title: 'Chord symbol',
+    icon: 'C7',
+    placeholder: 'Dm7',
+    hint: 'C · Dm7 · G7/B · F♯ø · B♭maj7 · sus4 · add6 · empty removes',
+    chips: ['C', 'Dm7', 'G7', 'Fmaj7', 'Am'],
+    apply: (t) => {
+      const s = t.trim();
+      if (!s) return cmd.setChordSymbol('');
+      const c = parseChordName(s);
+      return !!c && cmd.setChordSymbol(c.name);
+    },
+    describe: (t) => {
+      const s = t.trim();
+      if (!s) return 'Remove the chord symbol here';
+      const c = parseChordName(s);
+      return c ? `${c.name} at this position` : null;
+    },
+  },
+  technique: {
+    title: 'Playing technique',
+    icon: 'pz',
+    placeholder: 'pizz.',
+    hint: 'free text above the staff · pizz. arco con sord. mute open a 2 · empty removes',
+    chips: TECH_WORDS.slice(0, 8),
+    apply: (t) => cmd.setTechnique(t.trim()),
+  },
+  figure: {
+    title: 'Figured bass',
+    icon: '64',
+    placeholder: '6,4',
+    hint: 'numbers stacked with commas · 6 · 6,4 · #6 · b · 4-3 · empty removes',
+    chips: ['6', '6,4', '6,5', '7', '#', '4,3'],
+    apply: (t) => {
+      const s = t.trim();
+      if (s && !/^[0-9#bn♯♭♮,\- ]+$/.test(s)) return false;
+      return cmd.setFigure(s.replace(/\s+/g, ''));
+    },
+  },
+  cue: {
+    title: 'Cue',
+    icon: 'cu',
+    placeholder: 'Flute',
+    hint: "another player's bar shown small while this staff rests · empty removes",
+    chips: [],
+    apply: (t) => cmd.setCue(t),
   },
   lyrics: {
     title: 'Lyric',

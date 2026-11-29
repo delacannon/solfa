@@ -5,6 +5,8 @@ import { barMap, gcd } from '../model/time';
 import { clefAt } from '../model/transpose';
 import { spanNotes } from '../model/spanners';
 import { JUMP_TEXT } from '../model/types';
+import { tremStrokes } from '../model/ornaments';
+import { kindOf, parseChordName } from '../model/chordsym';
 import { TPQ, VOICES, val, type Clef, type Flow, type Pitch, type Project, type Spanner, type Tuplet } from '../model/types';
 
 const TYPE: Record<number, string> = Object.fromEntries(
@@ -24,7 +26,9 @@ export function toMusicXml(project: Project, flow: Flow): string {
     instrument(pl.instrumentId).staves.forEach((_, si) => {
       for (const b of bars) for (const t of notateStaff(flow.tracks[`${pl.id}:${si}`], b.start, b.len, b.meter, b.lead)) unit = gcd(unit, t.dur);
       for (const sp of flow.tracks[`${pl.id}:${si}`]?.spanners ?? []) unit = gcd(gcd(unit, sp.from), sp.to);
+      for (const q of flow.tracks[`${pl.id}:${si}`]?.techniques ?? []) unit = gcd(unit, q.pos);
     });
+  for (const h of flow.harmony ?? []) unit = gcd(unit, h.pos);
   const ticks = (n: number) => Math.round(n / unit);
   const x: string[] = [
     '<?xml version="1.0" encoding="UTF-8"?>',
@@ -76,11 +80,29 @@ export function toMusicXml(project: Project, flow: Flow): string {
         if (b.index === 0 || clefChange) clefNow.forEach((c, i) => x.push(clefXml(c, i + 1)));
         x.push('</attributes>');
       }
+      if (pi === 0)
+        for (const h of (flow.harmony ?? []).filter((q) => q.pos >= b.start && q.pos < b.start + b.len && q.name)) {
+          const c = parseChordName(h.name);
+          if (!c) continue;
+          const off = h.pos > b.start ? `<offset>${ticks(h.pos - b.start)}</offset>` : '';
+          const bass = c.bassStep !== undefined ? `<bass><bass-step>${STEP_NAMES[c.bassStep]}</bass-step>${c.bassAlter ? `<bass-alter>${c.bassAlter}</bass-alter>` : ''}</bass>` : '';
+          x.push(
+            `<harmony><root><root-step>${STEP_NAMES[c.step]}</root-step>${c.alter ? `<root-alter>${c.alter}</root-alter>` : ''}</root><kind text="${esc(c.quality)}">${kindOf(c.quality)}</kind>${bass}${off}</harmony>`,
+          );
+        }
       const tempo = pi === 0 ? flow.tempos.find((t) => t.bar === b.index) : undefined;
       if (tempo)
         x.push(
           `<direction placement="above"><direction-type>${tempo.text ? `<words font-weight="bold">${esc(tempo.text)}</words>` : ''}<metronome><beat-unit>quarter</beat-unit><per-minute>${tempo.bpm}</per-minute></metronome></direction-type><sound tempo="${tempo.bpm}"/></direction>`,
         );
+      ins.staves.forEach((_, si) => {
+        for (const q of flow.tracks[`${pl.id}:${si}`]?.techniques ?? []) {
+          if (q.pos < b.start || q.pos >= b.start + b.len) continue;
+          const off = q.pos > b.start ? `<offset>${ticks(q.pos - b.start)}</offset>` : '';
+          const st = ins.staves.length > 1 ? `<staff>${si + 1}</staff>` : '';
+          x.push(`<direction placement="above"><direction-type><words font-style="italic">${esc(q.text)}</words></direction-type>${off}${st}</direction>`);
+        }
+      });
       let cursor = 0;
       ins.staves.forEach((_, si) => {
         const tr = flow.tracks[`${pl.id}:${si}`];
@@ -130,6 +152,20 @@ export function toMusicXml(project: Project, flow: Flow): string {
               for (const d of tr?.dynamics ?? [])
                 if (d.pos >= t.pos && d.pos < t.pos + t.dur)
                   x.push(`<direction placement="below"><direction-type><dynamics><${d.text}/></dynamics></direction-type><staff>${si + 1}</staff></direction>`);
+            if (v === voices[0])
+              for (const fg of tr?.figures ?? [])
+                if (fg.pos >= t.pos && fg.pos < t.pos + t.dur)
+                  x.push(
+                    `<figured-bass>${fg.text
+                      .split(',')
+                      .map((row) => {
+                        const m = /^([#bn♯♭♮]?)(\d*)([#bn♯♭♮-]?)$/.exec(row.trim());
+                        const name = (a: string) => (a === '#' || a === '♯' ? 'sharp' : a === 'b' || a === '♭' ? 'flat' : a === 'n' || a === '♮' ? 'natural' : '');
+                        if (!m) return `<figure><figure-number>${esc(row)}</figure-number></figure>`;
+                        return `<figure>${m[1] ? `<prefix>${name(m[1])}</prefix>` : ''}${m[2] ? `<figure-number>${m[2]}</figure-number>` : ''}${m[3] && name(m[3]) ? `<suffix>${name(m[3])}</suffix>` : ''}</figure>`;
+                      })
+                      .join('')}</figured-bass>`,
+                  );
             cursor += t.dur;
             const tail = `<duration>${ticks(t.dur)}</duration>`;
             // nested tuplets: the note's time modification is the product of every level
@@ -162,10 +198,15 @@ export function toMusicXml(project: Project, flow: Flow): string {
               const tied = `${t.tiePrev ? '<tied type="stop"/>' : ''}${t.tieNext ? '<tied type="start"/>' : ''}`;
               const art = t.first && k === 0 ? (ev.artics ?? []).filter((a) => a !== 'fermata').map((a) => `<${a === 'marcato' ? 'strong-accent' : a}/>`).join('') : '';
               const ferm = t.first && k === 0 && ev.artics?.includes('fermata') ? '<fermata/>' : '';
+              const strokes = tremStrokes(ev.ornament);
+              const ornXml =
+                t.first && k === 0 && ev.ornament
+                  ? `<ornaments>${strokes ? `<tremolo type="single">${strokes}</tremolo>` : `<${{ mordent: 'mordent', invMordent: 'inverted-mordent', turn: 'turn', invTurn: 'inverted-turn' }[ev.ornament as 'mordent' | 'invMordent' | 'turn' | 'invTurn']}/>`}</ornaments>`
+                  : '';
               const slurs = k === 0 ? marksOf(ev.id, t.first, !t.tieNext) : '';
-              const marks = `${tied}${slurs}${k === 0 ? bracket : ''}${art ? `<articulations>${art}</articulations>` : ''}${ferm}`;
+              const marks = `${tied}${slurs}${k === 0 ? bracket : ''}${art ? `<articulations>${art}</articulations>` : ''}${ferm}${ornXml}`;
               const lyric = ev.lyric && t.first && k === 0 ? `<lyric><syllabic>single</syllabic><text>${esc(ev.lyric)}</text></lyric>` : '';
-              x.push(`<note>${k ? '<chord/>' : ''}${pitchXml(p)}${tail}${ties}${voice}${kind}${staff}${marks ? `<notations>${marks}</notations>` : ''}${lyric}</note>`);
+              x.push(`<note>${k ? '<chord/>' : ''}${pitchXml(p, ins.perc !== undefined)}${tail}${ties}${voice}${kind}${staff}${marks ? `<notations>${marks}</notations>` : ''}${lyric}</note>`);
             });
           });
           // lines that end on the barline
@@ -213,4 +254,7 @@ function directions(spans: Spanner[], barStart: number, barEnd: number, staff: n
   return out.sort((a, b) => a.pos - b.pos);
 }
 
-const pitchXml = (p: Pitch) => `<pitch><step>${STEP_NAMES[p.step]}</step>${p.alter ? `<alter>${p.alter}</alter>` : ''}<octave>${p.octave}</octave></pitch>`;
+const pitchXml = (p: Pitch, unpitched = false) =>
+  unpitched
+    ? `<unpitched><display-step>${STEP_NAMES[p.step]}</display-step><display-octave>${p.octave}</display-octave></unpitched>`
+    : `<pitch><step>${STEP_NAMES[p.step]}</step>${p.alter ? `<alter>${p.alter}</alter>` : ''}<octave>${p.octave}</octave></pitch>`;

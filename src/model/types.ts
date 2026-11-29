@@ -24,12 +24,16 @@ export interface Pitch {
 
 export type Artic = 'staccato' | 'accent' | 'tenuto' | 'marcato' | 'fermata';
 
+/** Per-note ornaments; trem1–3 are single-note tremolo stroke counts. */
+export type Ornament = 'mordent' | 'invMordent' | 'turn' | 'invTurn' | 'trem1' | 'trem2' | 'trem3';
+
 export interface NoteEvent {
   id: string;
   pos: number;
   dur: number;
   pitches: Pitch[];
   artics?: Artic[];
+  ornament?: Ornament;
   lyric?: string;
   /** voice on the staff, 0–3; absent = first voice */
   voice?: number;
@@ -60,6 +64,32 @@ export interface Dynamic {
   pos: number;
   text: string;
 }
+
+/** A playing technique: italic instruction above the staff (`pizz.`, `con sord.`, `a 2`). */
+export interface Technique {
+  id: string;
+  pos: number;
+  text: string;
+}
+
+/** A figured-bass figure under the bass staff: comma-stacked numbers with accidentals (`6,4`, `#6`, `b`). */
+export interface Figure {
+  id: string;
+  pos: number;
+  text: string;
+}
+
+/** A cue: another player's music shown small on this staff while it rests (visual only). */
+export interface Cue {
+  id: string;
+  pos: number;
+  dur: number;
+  from: { playerId: string; staff: number };
+  label: string;
+}
+
+/** Techniques that change the sound until countermanded, and what restores them. */
+export const TECH_WORDS = ['pizz.', 'arco', 'con sord.', 'senza sord.', 'sul pont.', 'sul tasto', 'ord.', 'mute', 'open', 'a 2', 'solo', 'tutti'];
 
 /** Lines that run over a stretch of music. */
 export type SpanKind = 'slur' | 'hairpin' | 'ottava' | 'pedal' | 'trill' | 'gliss' | 'line';
@@ -93,6 +123,9 @@ export interface Track {
   dynamics: Dynamic[];
   spanners: Spanner[];
   tuplets?: Tuplet[];
+  techniques?: Technique[];
+  figures?: Figure[];
+  cues?: Cue[];
   /** clef changes at barlines; before the first one the instrument's own clef applies */
   clefs?: ClefChange[];
 }
@@ -223,6 +256,17 @@ export interface Instrument {
   transposedClef?: Clef;
   /** unpitched percussion: the General MIDI key it sounds as; written on the middle line */
   perc?: number;
+  /** percussion kit: several unpitched instruments on one 5-line staff */
+  kit?: KitItem[];
+}
+
+/** One instrument of a percussion kit: its staff position (0 = bottom line … 8 = top line) and head. */
+export interface KitItem {
+  name: string;
+  /** General MIDI drum key */
+  perc: number;
+  line: number;
+  head?: 'x' | 'normal';
 }
 
 export interface Player {

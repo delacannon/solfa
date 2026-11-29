@@ -46,6 +46,10 @@ export const GLYPH = {
   marcatoAbove: '',
   marcatoBelow: '',
   fermataAbove: '',
+  mordent: '\ue56d',
+  shortTrill: '\ue56c',
+  turn: '\ue567',
+  turnInverted: '\ue568',
   brace: '',
   timeDigits: ['', '', '', '', '', '', '', '', '', ''],
 } as const;

@@ -1,4 +1,4 @@
-import { instrument } from '../model/instruments';
+import { drumKey, instrument } from '../model/instruments';
 import { midiOf } from '../model/pitch';
 import { levelAt } from '../model/expression';
 import { barMap } from '../model/time';
@@ -58,7 +58,7 @@ export function toMidi(project: Project, flow: Flow): Uint8Array {
       ];
       for (const e of tr?.events ?? [])
         for (const p of e.pitches) {
-          const m = ins.perc ?? Math.max(0, Math.min(127, midiOf(p)));
+          const m = drumKey(ins, p) ?? Math.max(0, Math.min(127, midiOf(p)));
           ev.push({ t: e.pos, d: [0x90 | channel, m, Math.max(1, Math.min(127, Math.round(levelAt(tr, e.pos) * 124)))] });
           ev.push({ t: e.pos + e.dur, d: [0x80 | channel, m, 0], off: true });
         }

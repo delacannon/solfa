@@ -272,6 +272,15 @@ export function parseMscx(src: string): RawScore {
                   else if (sub.includes('accent')) artics.push('accent');
                   else if (sub.includes('tenuto')) artics.push('tenuto');
                   else if (sub.includes('fermata')) artics.push('fermata');
+                  else if (sub.includes('prall') || sub.includes('invertedmordent') || sub === 'ornamentshorttrill') note.ornament = 'invMordent';
+                  else if (sub.includes('mordent')) note.ornament = 'mordent';
+                  else if (sub.includes('reverseturn') || sub.includes('invertedturn')) note.ornament = 'invTurn';
+                  else if (sub.includes('turn')) note.ornament = 'turn';
+                }
+                for (const tr of kids(el, 'Tremolo')) {
+                  const sub = str(tr, 'subtype');
+                  const m = /r(8|16|32)/.exec(sub);
+                  if (m) note.ornament = m[1] === '8' ? 'trem1' : m[1] === '16' ? 'trem2' : 'trem3';
                 }
                 if (fermata) artics.push('fermata');
                 fermata = false;

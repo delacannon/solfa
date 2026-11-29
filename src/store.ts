@@ -13,18 +13,18 @@ import { blankProject, defaultOpts, demoProject, harmonyExampleProject, lullabyS
 import { accompany, type Pattern } from './model/accompany';
 import { generateMelody, type Form, type Span } from './model/melody';
 import { centre, itemLabel, parseProgression, voice as voiceChord, type Voicing } from './model/harmony';
-import { instrument } from './model/instruments';
+import { instrument, kitItemOf, kitPitch } from './model/instruments';
 import { clefCentre, diatonic, fromDiatonic, keyAlter, midiOf, nearest, spellInKey, transposeChromatic, transposeDiatonic } from './model/pitch';
 import { barAt, barLen, barMap, flowLength, tempoAtBar } from './model/time';
 import { baseClef, clefAt, plainClef, staffShift, toConcert, toWritten, writtenFifths } from './model/transpose';
-import { GRID, JUMP_TEXT, NOTE_SPANS, TPQ, VOICES, WHOLE, isPlainValue, staffKey, val, type JumpKind, type Spanner, type Artic, type Clef, type Flow, type LayoutOptions, type Mode, type NoteEvent, type Pitch, type Player, type Project, type Track, type Tuplet } from './model/types';
+import { GRID, JUMP_TEXT, NOTE_SPANS, TPQ, VOICES, WHOLE, isPlainValue, staffKey, val, type JumpKind, type Spanner, type Artic, type Ornament, type Clef, type Flow, type LayoutOptions, type Mode, type NoteEvent, type Pitch, type Player, type Project, type Track, type Tuplet } from './model/types';
 
 export interface Caret {
   flowId: string;
   staffKey: string;
   pos: number;
 }
-export type PopKind = 'dynamics' | 'meter' | 'key' | 'tempo' | 'bars' | 'lyrics' | 'tuplet' | 'lines' | 'rehearsal';
+export type PopKind = 'dynamics' | 'meter' | 'key' | 'tempo' | 'bars' | 'lyrics' | 'tuplet' | 'lines' | 'rehearsal' | 'chord' | 'technique' | 'figure' | 'cue';
 
 interface UIState {
   mode: Mode;
@@ -51,6 +51,8 @@ interface UIState {
   grace: boolean;
   /** insert mode: new notes push later music right instead of overwriting */
   insert: boolean;
+  /** lock-duration re-pitching: letters replace pitches of existing notes, rhythm stays */
+  repitch: boolean;
   /** grace notes waiting for the note they lean on */
   pendingGrace: Pitch[][];
   clipTuplets: Tuplet[];
@@ -165,6 +167,7 @@ export const useStore = create<State>()(
   voice: 0,
   grace: false,
   insert: false,
+  repitch: false,
   pendingGrace: [],
   clipTuplets: [],
   clipSpans: [],
@@ -550,6 +553,11 @@ export const cmd = {
     set({ insert: !s.insert });
     toast(s.insert ? 'Insert off — new notes overwrite' : 'Insert on — new notes push the music right');
   },
+  toggleRepitch() {
+    const s = get();
+    set({ repitch: !s.repitch });
+    toast(s.repitch ? 'Re-pitch off' : 'Re-pitch on — letters change pitches, rhythm stays');
+  },
   /* note input */
   startInput() {
     const a = anchor();
@@ -558,7 +566,7 @@ export const cmd = {
     set({ caret: a, sel: [], selDyn: null, selSpan: null, spot: null, lastInput: null, mode: 'write', flowId: a.flowId, voice: from ? vOf(from.ev) : get().voice });
   },
   stopInput() {
-    set({ insert: false });
+    set({ insert: false, repitch: false });
     const c = get().caret;
     // a triplet opened and left empty should not stay behind as three rests
     if (c && flowOf(get().project, c.flowId).tracks[c.staffKey]?.tuplets?.length) tweak((p) => pruneTuplets(flowOf(p, c.flowId).tracks[c.staffKey]));
@@ -609,8 +617,27 @@ export const cmd = {
     const before = [...track0.events].reverse().find((e) => e.pos <= c.pos && vOf(e) === v) ?? [...track0.events].reverse().find((e) => e.pos <= c.pos);
     // typed letters name written pitches: work on the staff as shown, store what sounds
     const ref = before ? toWritten(before.pitches[before.pitches.length - 1], view.shift, view.concert) : clefCentre(plainClef(view.clef));
-    const unpitched = staffInfo(s.project, c.staffKey).ins.perc !== undefined;
-    const pitch = unpitched ? { step: 6, alter: 0, octave: 4 } : toConcert(nearest(step, ref, s.acc ?? keyAlter(view.written, step)), view.shift, view.concert);
+    const insHere = staffInfo(s.project, c.staffKey).ins;
+    // a kit staff: the letter names a staff position, snapped to the nearest kit instrument's line
+    const pitch = insHere.kit?.length
+      ? kitPitch(kitItemOf(insHere, nearest(step, ref, 0))!.line)
+      : insHere.perc !== undefined
+        ? { step: 6, alter: 0, octave: 4 }
+        : toConcert(nearest(step, ref, s.acc ?? keyAlter(view.written, step)), view.shift, view.concert);
+    if (s.repitch && !s.grace) {
+      // lock-duration re-pitching: the letter replaces the pitches of the next note, rhythm untouched
+      const target = track0.events.find((e) => vOf(e) === v && e.pos + e.dur > c.pos);
+      if (!target) return;
+      if (s.chord && target.pitches.some((p) => midiOf(p) === midiOf(pitch))) return;
+      mutate((p) => {
+        const ev = locate(p, target.id)!.ev;
+        ev.pitches = s.chord ? [...ev.pitches, pitch] : [pitch];
+      });
+      audition(c.staffKey, [pitch]);
+      set({ lastInput: target.id, acc: null, caret: s.chord ? { ...c, pos: target.pos } : { ...c, pos: target.pos + target.dur } });
+      if (!s.chord) ensureCaretRoom();
+      return;
+    }
     const existing = track0.events.find((e) => e.pos === c.pos && vOf(e) === v);
     let id = existing?.id ?? uid('e');
     if (s.grace) {
@@ -764,6 +791,15 @@ export const cmd = {
     const d = effDur(flow0.tracks[c.staffKey], v, c.pos, armed(s));
     const fifths = barAt(barMap(flow0), Math.min(c.pos, Math.max(0, flowLength(barMap(flow0)) - 1))).fifths;
     const pitches = [...new Set(midis)].sort((a, b) => a - b).map((m) => spellInKey(m, fifths));
+    if (s.repitch) {
+      const target = flow0.tracks[c.staffKey].events.find((e) => vOf(e) === v && e.pos + e.dur > c.pos);
+      if (!target) return;
+      mutate((p) => {
+        locate(p, target.id)!.ev.pitches = pitches;
+      });
+      set({ lastInput: target.id, acc: null, caret: { ...c, pos: target.pos + target.dur } });
+      return ensureCaretRoom();
+    }
     const id = uid('e');
     mutate((p) => {
       const flow = flowOf(p, c.flowId);
@@ -882,6 +918,18 @@ export const cmd = {
         ev.artics = on ? [...rest, a] : rest;
       }),
     );
+  },
+  setOrnament(o: Ornament) {
+    const ids = targets();
+    if (!ids.length) return false;
+    const off = locate(get().project, ids[0])?.ev.ornament === o;
+    mutate((p) =>
+      ids.forEach((id) => {
+        const ev = locate(p, id)?.ev;
+        if (ev) ev.ornament = off ? undefined : o;
+      }),
+    );
+    return true;
   },
   tie() {
     const s = get();
@@ -1479,6 +1527,70 @@ export const cmd = {
     toast(`${JUMP_TEXT[kind]} ${kind === 'segno' || kind === 'coda' ? 'at' : 'after'} that bar`);
   },
   /** A rehearsal mark at the bar of the caret / spot; empty text removes it. */
+  /** Upsert (or with empty text, remove) the playing technique at the caret / selection / spot. */
+  setTechnique(text: string) {
+    const a = anchor();
+    if (!a) return false;
+    mutate((p) => {
+      const t = flowOf(p, a.flowId).tracks[a.staffKey];
+      if (!t) return;
+      const kept = (t.techniques ?? []).filter((q) => q.pos !== a.pos);
+      t.techniques = [...kept, ...(text ? [{ id: uid('pt'), pos: a.pos, text }] : [])].sort((x, y) => x.pos - y.pos);
+      if (!t.techniques.length) delete t.techniques;
+    });
+    return true;
+  },
+  /** Upsert (or with empty text, remove) a cue from another player, covering the bar at the caret / spot. */
+  setCue(text: string) {
+    const s = get();
+    const a = anchor();
+    if (!a) return false;
+    const hostId = a.staffKey.split(':')[0];
+    const t0 = text.trim().toLowerCase();
+    const src = t0
+      ? s.project.players.find((pl) => pl.id !== hostId && (pl.name.toLowerCase().startsWith(t0) || pl.abbr.toLowerCase().startsWith(t0)))
+      : undefined;
+    if (t0 && !src) return false;
+    mutate((p) => {
+      const f = flowOf(p, a.flowId);
+      const t = f.tracks[a.staffKey];
+      if (!t) return;
+      const bar = barAt(barMap(f), Math.min(a.pos, flowLength(barMap(f)) - 1));
+      const kept = (t.cues ?? []).filter((c) => c.pos !== bar.start);
+      t.cues = [
+        ...kept,
+        ...(src ? [{ id: uid('cu'), pos: bar.start, dur: bar.len, from: { playerId: src.id, staff: 0 }, label: src.abbr || src.name }] : []),
+      ].sort((x, y) => x.pos - y.pos);
+      if (!t.cues.length) delete t.cues;
+    });
+    return true;
+  },
+  /** Upsert (or with empty text, remove) the figured-bass figure at the caret / selection / spot. */
+  setFigure(text: string) {
+    const a = anchor();
+    if (!a) return false;
+    mutate((p) => {
+      const t = flowOf(p, a.flowId).tracks[a.staffKey];
+      if (!t) return;
+      const kept = (t.figures ?? []).filter((q) => q.pos !== a.pos);
+      t.figures = [...kept, ...(text ? [{ id: uid('fg'), pos: a.pos, text }] : [])].sort((x, y) => x.pos - y.pos);
+      if (!t.figures.length) delete t.figures;
+    });
+    return true;
+  },
+  /** Upsert (or with empty text, remove) the chord symbol at the caret / selection / spot. */
+  setChordSymbol(name: string) {
+    const a = anchor();
+    if (!a) return false;
+    mutate((p) => {
+      const f = flowOf(p, a.flowId);
+      const pos = Math.min(a.pos, flowLength(barMap(f)) - 1);
+      const kept = (f.harmony ?? []).filter((h) => h.pos !== pos);
+      f.harmony = [...kept, ...(name ? [{ id: uid('h'), pos, roman: '', name }] : [])].sort((x, y) => x.pos - y.pos);
+      if (!f.harmony.length) delete f.harmony;
+    });
+    return true;
+  },
   setMark(label: string) {
     const a = anchor();
     if (!a) return;

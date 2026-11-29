@@ -1,5 +1,6 @@
 import { STEP_NAMES, diatonic, fromDiatonic, midiOf } from '../../model/pitch';
-import { TPQ, type Artic, type Pitch } from '../../model/types';
+import { TECH_WORDS, TPQ, type Artic, type Pitch } from '../../model/types';
+import { parseChordName, qualityOf } from '../../model/chordsym';
 import { barStarts, bump, type RawNote, type RawPart, type RawScore, type RawSpan, type RawTuplet } from './build';
 import { clefOf, dig, kid, kids, num, parseXml, spell, str } from './xml';
 
@@ -211,14 +212,42 @@ export function parseMusicXml(src: string): RawScore {
             const bpm = num2(kid(el, 'sound')?.getAttribute('tempo')) ?? metronomeBpm(metro);
             const words = types.map((t) => str(t, 'words')).filter(Boolean).join(' ');
             if (bpm) addTempo(score, bar, bpm, words);
+            else if (TECH_WORDS.includes(words0)) (part.techniques ??= []).push({ staff, pos: at, text: words0 });
+            break;
+          }
+          case 'harmony': {
+            if (pi !== 0) break;
+            const rs = str(el, 'root', 'root-step');
+            if (!rs) break;
+            const alt = (n: number | undefined) => (n === 1 ? '#' : n === -1 ? 'b' : n === 2 ? 'x' : n === -2 ? 'bb' : '');
+            const kindEl = kid(el, 'kind');
+            const q = qualityOf(kindEl?.textContent?.trim() ?? 'major', kindEl?.getAttribute('text') ?? undefined);
+            const bs = str(el, 'bass', 'bass-step');
+            const text = `${rs}${alt(num(el, 'root', 'root-alter'))}${q}${bs ? `/${bs}${alt(num(el, 'bass', 'bass-alter'))}` : ''}`;
+            const c = parseChordName(text);
+            if (c) (score.harmony ??= []).push({ pos: base + cur + ((num(el, 'offset') ?? 0) * TPQ) / div, name: c.name });
+            break;
+          }
+          case 'figured-bass': {
+            const sym = (s: string) => (s === 'sharp' ? '♯' : s === 'flat' ? '♭' : s === 'natural' ? '♮' : '');
+            const rows = kids(el, 'figure').map((f) => `${sym(str(f, 'prefix'))}${str(f, 'figure-number')}${sym(str(f, 'suffix'))}`).filter(Boolean);
+            if (rows.length) (part.figures ??= []).push({ pos: base + cur, text: rows.join(',') });
             break;
           }
           case 'note': {
             const staff = (num(el, 'staff') ?? 1) - 1;
             const voice = str(el, 'voice') || '1';
             const lane = `${staff}:${voice}`;
-            const pe = kid(el, 'pitch');
+            const unp = kid(el, 'unpitched');
+            // unpitched notes keep their written staff position as the stored pitch
+            const pe = kid(el, 'pitch') ?? (unp && str(unp, 'display-step') ? unp : undefined);
             const read = (): Pitch => {
+              if (pe === unp)
+                return {
+                  step: Math.max(0, STEP_NAMES.indexOf(str(pe, 'display-step') as (typeof STEP_NAMES)[number])),
+                  alter: 0,
+                  octave: num(pe, 'display-octave') ?? 4,
+                };
               const p = concert(
                 { step: Math.max(0, STEP_NAMES.indexOf(str(pe, 'step') as (typeof STEP_NAMES)[number])), alter: Math.round(num(pe, 'alter') ?? 0), octave: num(pe, 'octave') ?? 4 },
                 transpose,
@@ -301,6 +330,15 @@ export function parseMusicXml(src: string): RawScore {
                 }
               }
               for (const orn of kids(n, 'ornaments')) {
+                if (kid(orn, 'mordent')) note.ornament = 'mordent';
+                if (kid(orn, 'inverted-mordent')) note.ornament = 'invMordent';
+                if (kid(orn, 'turn')) note.ornament = 'turn';
+                if (kid(orn, 'inverted-turn')) note.ornament = 'invTurn';
+                const trem = kid(orn, 'tremolo');
+                if (trem && (trem.getAttribute('type') ?? 'single') === 'single') {
+                  const s = Math.max(1, Math.min(3, +(trem.textContent ?? '3') || 3));
+                  note.ornament = `trem${s}` as RawNote['ornament'];
+                }
                 const waves = kids(orn, 'wavy-line');
                 const id = waves[0]?.getAttribute('number') ?? '1';
                 const begins = waves.some((w) => w.getAttribute('type') === 'start');

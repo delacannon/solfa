@@ -6,7 +6,7 @@ import { DURS } from './bits';
 
 const MODES: Mode[] = ['setup', 'write', 'engrave', 'play', 'print'];
 const DUR_KEYS: Record<string, number> = Object.fromEntries(DURS.map((d) => [d.key, d.base]));
-const POP_KEYS: Record<string, PopKind> = { D: 'dynamics', M: 'meter', K: 'key', T: 'tempo', B: 'bars', L: 'lyrics', O: 'lines', A: 'rehearsal' };
+const POP_KEYS: Record<string, PopKind> = { D: 'dynamics', M: 'meter', K: 'key', T: 'tempo', B: 'bars', L: 'lyrics', O: 'lines', A: 'rehearsal', Q: 'chord', P: 'technique', G: 'figure', U: 'cue' };
 const ARTIC_KEYS: Record<string, Artic> = { ']': 'staccato', '[': 'accent', "'": 'tenuto', '\\': 'marcato' };
 const STEP: Record<string, number> = { c: 0, d: 1, e: 2, f: 3, g: 4, a: 5, b: 6 };
 
@@ -124,6 +124,7 @@ function onKey(e: KeyboardEvent) {
   const lower = k.toLowerCase();
   if (e.shiftKey) return;
   if (lower === 'i' && s.caret) return done(), cmd.toggleInsert();
+  if (lower === 'l' && s.caret) return done(), cmd.toggleRepitch();
   if (lower in STEP && s.caret) return done(), cmd.inputPitch(STEP[lower]);
   if (!s.caret && s.sel.length && (lower === 'n' || lower === 'm')) return done(), cmd.crossStaff(lower === 'n' ? 'up' : 'down');
   if (lower === 'q') return cmd.toggleChord();

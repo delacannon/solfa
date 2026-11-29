@@ -554,6 +554,15 @@ button:disabled {
   font-family: 'Bravura';
   font-size: 22px;
 }
+.page-ink text.t-fig {
+  font-family: 'Academico', serif;
+  font-size: 14px;
+}
+.page-ink text.t-tech {
+  font-family: 'Academico', serif;
+  font-size: 15px;
+  font-style: italic;
+}
 .page-ink text.t-dyn,
 .page-ink tspan.t-dyn {
   font-family: 'Bravura';

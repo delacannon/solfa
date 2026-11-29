@@ -196,6 +196,70 @@ describe('MusicXML import', () => {
     expect(shape(back)).toEqual(shape(t));
   });
 
+  it('round-trips chord symbols through MusicXML harmony', () => {
+    const src = demoProject();
+    const f = src.flows[0];
+    const q = TPQ;
+    f.harmony = [
+      { id: 'h1', pos: 0, roman: '', name: 'C' },
+      { id: 'h2', pos: 2 * q, roman: '', name: 'Dm7' },
+      { id: 'h3', pos: 4 * q, roman: '', name: 'G7/B' },
+      { id: 'h4', pos: 6 * q, roman: '', name: 'F♯ø' },
+      { id: 'h5', pos: 8 * q, roman: '', name: 'B♭maj7' },
+    ];
+    const { project } = buildProject(parseMusicXml(toMusicXml(src, f)));
+    expect(project.flows[0].harmony?.map((h) => [h.pos, h.name])).toEqual(f.harmony.map((h) => [h.pos, h.name]));
+  });
+
+  it('round-trips playing techniques through MusicXML directions', () => {
+    const src = demoProject();
+    const f = src.flows[0];
+    const t = f.tracks[`${src.players[0].id}:0`];
+    t.techniques = [
+      { id: 'q1', pos: 0, text: 'pizz.' },
+      { id: 'q2', pos: 8 * TPQ, text: 'arco' },
+    ];
+    const { project } = buildProject(parseMusicXml(toMusicXml(src, f)));
+    const back = project.flows[0].tracks[`${project.players[0].id}:0`];
+    expect(back.techniques?.map((q) => [q.pos, q.text])).toEqual([
+      [0, 'pizz.'],
+      [8 * TPQ, 'arco'],
+    ]);
+  });
+
+  it('round-trips figured bass through MusicXML', () => {
+    const src = demoProject();
+    const f = src.flows[0];
+    const t = f.tracks[`${src.players[0].id}:0`];
+    t.figures = [
+      { id: 'f1', pos: 0, text: '6,4' },
+      { id: 'f2', pos: 4 * TPQ, text: '♯6' },
+      { id: 'f3', pos: 8 * TPQ, text: '7' },
+    ];
+    const { project } = buildProject(parseMusicXml(toMusicXml(src, f)));
+    const back = project.flows[0].tracks[`${project.players[0].id}:0`];
+    expect(back.figures?.map((q) => [q.pos, q.text])).toEqual([
+      [0, '6,4'],
+      [4 * TPQ, '♯6'],
+      [8 * TPQ, '7'],
+    ]);
+  });
+
+  it('round-trips ornaments and single-note tremolos through MusicXML', () => {
+    const src = demoProject();
+    const f = src.flows[0];
+    const t = f.tracks[`${src.players[0].id}:0`];
+    t.events[0].ornament = 'mordent';
+    t.events[1].ornament = 'invMordent';
+    t.events[2].ornament = 'turn';
+    t.events[3].ornament = 'invTurn';
+    t.events[4].ornament = 'trem2';
+    const { project, notes } = buildProject(parseMusicXml(toMusicXml(src, f)));
+    expect(notes).toEqual([]);
+    const back = project.flows[0].tracks[`${project.players[0].id}:0`];
+    expect(back.events.slice(0, 5).map((e) => e.ornament)).toEqual(['mordent', 'invMordent', 'turn', 'invTurn', 'trem2']);
+  });
+
   it('rejects files that are not scores', async () => {
     await expect(importBytes('x.xml', new TextEncoder().encode('<html/>').buffer as ArrayBuffer)).rejects.toThrow(/Unsupported/);
   });
@@ -357,6 +421,69 @@ describe('insert mode', () => {
     const moved = new Map(t.events.map((e) => [e.id, e.pos]));
     for (const [id, pos] of before) expect(moved.get(id as string)).toBe((pos as number) + q);
     expect(t.events.find((e) => e.pos === 0)?.dur).toBe(q);
+  });
+});
+
+describe('re-pitch mode', () => {
+  it('replaces pitches one note at a time, keeping every duration', async () => {
+    const { useStore, cmd } = await import('../../store');
+    cmd.newProject('demo');
+    const s0 = useStore.getState();
+    const f = s0.project.flows[0];
+    const key = Object.keys(f.tracks)[0];
+    const firstTwo = f.tracks[key].events.filter((e) => (e.voice ?? 0) === 0).slice(0, 2);
+    const shape = firstTwo.map((e) => [e.id, e.pos, e.dur]);
+    useStore.setState({ caret: { flowId: f.id, staffKey: key, pos: firstTwo[0].pos }, mode: 'write', voice: 0, dur: TPQ, dotted: false, repitch: true });
+    cmd.inputPitch(0); // C
+    cmd.inputPitch(4); // G
+    const t = useStore.getState().project.flows[0].tracks[key];
+    const after = shape.map(([id]) => t.events.find((e) => e.id === id)!);
+    expect(after.map((e) => [e.id, e.pos, e.dur])).toEqual(shape);
+    expect(after[0].pitches.map((p) => p.step)).toEqual([0]);
+    expect(after[1].pitches.map((p) => p.step)).toEqual([4]);
+    expect(t.events.length).toBe(f.tracks[key].events.length);
+  });
+});
+
+describe('percussion kits', () => {
+  it('snaps stored pitches to kit items and round-trips positions through MusicXML', async () => {
+    const { instrument, kitItemOf, kitPitch } = await import('../../model/instruments');
+    const kit = instrument('drumset');
+    expect(kitItemOf(kit, kitPitch(4))?.name).toBe('Snare');
+    expect(kitItemOf(kit, kitPitch(8))?.name).toBe('Hi-Hat');
+    const src = demoProject();
+    src.players[0].instrumentId = 'drumset';
+    const f = src.flows[0];
+    const t = f.tracks[`${src.players[0].id}:0`];
+    t.events = [
+      { id: 'k1', pos: 0, dur: TPQ, pitches: [kitPitch(1)] },
+      { id: 'k2', pos: TPQ, dur: TPQ, pitches: [kitPitch(4)] },
+      { id: 'k3', pos: 2 * TPQ, dur: TPQ, pitches: [kitPitch(8)] },
+    ];
+    t.spanners = [];
+    const { project } = buildProject(parseMusicXml(toMusicXml(src, f)));
+    const back = project.flows[0].tracks[`${project.players[0].id}:0`];
+    const lines = back.events.slice(0, 3).map((e) => e.pitches[0].octave * 7 + e.pitches[0].step - 30);
+    expect(lines).toEqual([1, 4, 8]);
+  });
+});
+
+describe('cues', () => {
+  it('covers the bar at the spot and empty text removes it', async () => {
+    const { useStore, cmd } = await import('../../store');
+    cmd.newProject('demo');
+    const s0 = useStore.getState();
+    const f = s0.project.flows[0];
+    const fluteKey = Object.keys(f.tracks)[0];
+    const piano = s0.project.players[1];
+    useStore.setState({ spot: { flowId: f.id, staffKey: fluteKey, pos: 5 * TPQ }, sel: [] });
+    expect(cmd.setCue(piano.name)).toBe(true);
+    let t = useStore.getState().project.flows[0].tracks[fluteKey];
+    expect(t.cues).toHaveLength(1);
+    expect(t.cues![0]).toMatchObject({ pos: 4 * TPQ, dur: 4 * TPQ, from: { playerId: piano.id, staff: 0 } });
+    expect(cmd.setCue('')).toBe(true);
+    t = useStore.getState().project.flows[0].tracks[fluteKey];
+    expect(t.cues).toBeUndefined();
   });
 });
 
