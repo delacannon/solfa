@@ -59,6 +59,7 @@ export function commands(): Command[] {
     ...s.project.flows.map((f, i) => ({ id: `flow.${f.id}`, title: `Go to flow: ${f.title || `Flow ${i + 1}`}`, group: 'Flows', run: () => cmd.setFlow(f.id) })),
     { id: 'write.triplet', title: 'Triplet at the caret', group: 'Write', run: write(() => cmd.triplet()) },
     { id: 'write.tuplet', title: 'Tuplet at the caret… (3:2, 5:4, 7:4)', group: 'Write', keys: ';', run: write(() => cmd.openPopover('tuplet')) },
+    { id: 'write.insert', title: 'Insert mode on / off (push music right)', group: 'Write', keys: 'I', run: write(() => cmd.toggleInsert()) },
     { id: 'write.grace', title: 'Grace notes on / off', group: 'Write', keys: '/', run: write(() => cmd.toggleGrace()) },
     ...[0, 1, 2, 3].map((v) => ({ id: `write.voice${v}`, title: `Voice ${v + 1} — write into it, or move the selection there`, group: 'Write', run: write(() => cmd.setVoice(v)) })),
     ...(['treble', 'bass', 'alto', 'tenor', 'treble8vb'] as const).map((c) => ({ id: `write.clef.${c}`, title: `Clef from this bar: ${c === 'treble8vb' ? 'treble, octave lower' : c}`, group: 'Notations', run: write(() => cmd.setClef(c)) })),

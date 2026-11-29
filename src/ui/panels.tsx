@@ -471,7 +471,9 @@ export function EngraveInspector() {
           {broken ? `Remove break before bar ${bar + 1}` : `Break system before bar ${bar + 1}`}
           <Kbd>Shift S</Kbd>
         </button>
-        <p className="readout-note">Click any bar to choose where the break goes. Options apply to “{layout.name}” only.</p>
+        <p className="readout-note">
+          Click any bar to choose where the break goes. <Kbd>Alt ←/→</Kbd> widens / narrows the clicked bar. Options apply to “{layout.name}” only.
+        </p>
       </section>
     </aside>
   );

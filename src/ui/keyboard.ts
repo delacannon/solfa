@@ -67,6 +67,9 @@ function onKey(e: KeyboardEvent) {
     return cmd.clearSelection();
   }
   if (s.mode === 'engrave' && e.shiftKey && k === 'S') return done(), cmd.toggleBreak();
+  // Engrave mode: Alt+arrows widen / narrow the marked bar (note spacing)
+  if (s.mode === 'engrave' && e.altKey && (k === 'ArrowLeft' || k === 'ArrowRight') && !s.sel.length && !s.selDyn && !s.selSpan)
+    return done(), cmd.barWidth(k === 'ArrowRight' ? 1 : -1, e.shiftKey);
   // Engrave mode: arrows push the selected item around (Ctrl is taken; Shift moves by a staff space)
   if (s.mode === 'engrave' && /^Arrow/.test(k) && (s.sel.length || s.selDyn || s.selSpan)) {
     const d = e.shiftKey ? 10 : 2.5;
@@ -120,6 +123,7 @@ function onKey(e: KeyboardEvent) {
   if (ARTIC_KEYS[k]) return done(), cmd.toggleArtic(ARTIC_KEYS[k]);
   const lower = k.toLowerCase();
   if (e.shiftKey) return;
+  if (lower === 'i' && s.caret) return done(), cmd.toggleInsert();
   if (lower in STEP && s.caret) return done(), cmd.inputPitch(STEP[lower]);
   if (!s.caret && s.sel.length && (lower === 'n' || lower === 'm')) return done(), cmd.crossStaff(lower === 'n' ? 'up' : 'down');
   if (lower === 'q') return cmd.toggleChord();

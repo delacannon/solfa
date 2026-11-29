@@ -110,6 +110,7 @@ export function gcProps(project: Project) {
       for (const s of t.spanners) live.add(s.id);
     }
   }
+  for (const f of project.flows) for (let i = 0; i < f.bars; i++) live.add(`${f.id}/bar${i}`);
   const layouts = new Set(project.layouts.map((l) => l.id));
   for (const id of Object.keys(p.global)) if (!live.has(id)) delete p.global[id];
   for (const [lid, book] of Object.entries(p.local)) {

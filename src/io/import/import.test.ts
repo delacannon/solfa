@@ -342,6 +342,24 @@ describe('endings, marks and multi-bar rests', () => {
   });
 });
 
+describe('insert mode', () => {
+  it('opens a gap in one voice only, growing the flow when needed', async () => {
+    const { useStore, cmd } = await import('../../store');
+    cmd.newProject('demo');
+    const s0 = useStore.getState();
+    const f = s0.project.flows[0];
+    const key = Object.keys(f.tracks)[0];
+    const before = f.tracks[key].events.map((e) => [e.id, e.pos]);
+    const q = TPQ;
+    useStore.setState({ caret: { flowId: f.id, staffKey: key, pos: 0 }, mode: 'write', voice: 0, dur: q, dotted: false, insert: true });
+    cmd.inputPitch(0);
+    const t = useStore.getState().project.flows[0].tracks[key];
+    const moved = new Map(t.events.map((e) => [e.id, e.pos]));
+    for (const [id, pos] of before) expect(moved.get(id as string)).toBe((pos as number) + q);
+    expect(t.events.find((e) => e.pos === 0)?.dur).toBe(q);
+  });
+});
+
 describe('MuseScore lines', () => {
   it('reads hairpins and octave lines', () => {
     const xml = `<museScore version="4.20"><Score>

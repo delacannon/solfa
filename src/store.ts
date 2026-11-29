@@ -49,6 +49,8 @@ interface UIState {
   voice: number;
   /** next pitches become grace notes */
   grace: boolean;
+  /** insert mode: new notes push later music right instead of overwriting */
+  insert: boolean;
   /** grace notes waiting for the note they lean on */
   pendingGrace: Pitch[][];
   clipTuplets: Tuplet[];
@@ -162,6 +164,7 @@ export const useStore = create<State>()(
   acc: null,
   voice: 0,
   grace: false,
+  insert: false,
   pendingGrace: [],
   clipTuplets: [],
   clipSpans: [],
@@ -366,6 +369,17 @@ function pruneTuplets(t: Track) {
   t.tuplets = t.tuplets.filter((x) => t.events.some((e) => vOf(e) === x.voice && e.pos >= x.pos && e.pos < x.pos + x.span));
 }
 
+/**
+ * Insert mode: open a gap of `d` ticks in one voice at `pos` — everything of that voice from `pos`
+ * on moves right, tuplets included. Other voices and staves stay put.
+ */
+function insertGap(flow: Flow, t: Track, voice: number, pos: number, d: number) {
+  for (const e of t.events) if (vOf(e) === voice && e.pos >= pos) e.pos += d;
+  for (const x of t.tuplets ?? []) if (x.voice === voice && x.pos >= pos) x.pos += d;
+  const end = Math.max(0, ...t.events.map((e) => e.pos + e.dur));
+  ensureLength(flow, end);
+}
+
 /** Make room in one voice. A tuplet that is only partly covered goes out whole, with its notes. */
 function clearRange(t: Track, from: number, to: number, keep?: string, voice = 0) {
   const inside = (x: Tuplet, pos: number) => pos >= x.pos && pos < x.pos + x.span;
@@ -531,6 +545,11 @@ export const cmd = {
     else set({ spot: { ...a, staffKey: k }, sel: [] });
   },
 
+  toggleInsert() {
+    const s = get();
+    set({ insert: !s.insert });
+    toast(s.insert ? 'Insert off — new notes overwrite' : 'Insert on — new notes push the music right');
+  },
   /* note input */
   startInput() {
     const a = anchor();
@@ -539,6 +558,7 @@ export const cmd = {
     set({ caret: a, sel: [], selDyn: null, selSpan: null, spot: null, lastInput: null, mode: 'write', flowId: a.flowId, voice: from ? vOf(from.ev) : get().voice });
   },
   stopInput() {
+    set({ insert: false });
     const c = get().caret;
     // a triplet opened and left empty should not stay behind as three rests
     if (c && flowOf(get().project, c.flowId).tracks[c.staffKey]?.tuplets?.length) tweak((p) => pruneTuplets(flowOf(p, c.flowId).tracks[c.staffKey]));
@@ -610,6 +630,7 @@ export const cmd = {
         const flow = flowOf(p, c.flowId);
         ensureLength(flow, c.pos + d);
         const t = flow.tracks[c.staffKey];
+        if (s.insert) insertGap(flow, t, v, c.pos, d);
         clearRange(t, c.pos, c.pos + d, undefined, v);
         t.events.push({ id, pos: c.pos, dur: d, pitches: [pitch], ...voiced(v), ...(s.pendingGrace.length ? { graces: s.pendingGrace } : {}) });
         sortEvents(t);
@@ -747,6 +768,7 @@ export const cmd = {
       const flow = flowOf(p, c.flowId);
       ensureLength(flow, c.pos + d);
       const t = flow.tracks[c.staffKey];
+      if (s.insert) insertGap(flow, t, v, c.pos, d);
       clearRange(t, c.pos, c.pos + d, undefined, v);
       t.events.push({ id, pos: c.pos, dur: d, pitches, ...voiced(v) });
       sortEvents(t);
@@ -762,6 +784,7 @@ export const cmd = {
     mutate((p) => {
       const flow = flowOf(p, c.flowId);
       ensureLength(flow, c.pos + d);
+      if (s.insert) insertGap(flow, flow.tracks[c.staffKey], s.voice, c.pos, d);
       clearRange(flow.tracks[c.staffKey], c.pos, c.pos + d, undefined, s.voice);
     });
     set({ caret: { ...c, pos: c.pos + d }, lastInput: null });
@@ -1014,6 +1037,19 @@ export const cmd = {
     const next = cur === dir ? undefined : dir;
     mutate((p) => writeProps(p, ls.map((l) => l.ev.id), { cross: next }, 'global', s.layoutId));
     toast(next ? `Drawn on the staff ${next === 'up' ? 'above' : 'below'} — beams stay with the voice` : 'Back on its own staff');
+  },
+  /** Engrave mode: widen or narrow the marked bar in this layout (note-spacing handle). */
+  barWidth(dir: -1 | 1, coarse = false) {
+    const s = get();
+    const a = anchor(s);
+    if (!a) return;
+    const f = flowOf(s.project, a.flowId);
+    const bar = barAt(barMap(f), Math.min(a.pos, flowLength(barMap(f)) - 1)).index;
+    const id = `${f.id}/bar${bar}`;
+    mutate((p) => {
+      const cur = propsOf(p, s.layoutId, id).dx ?? 0;
+      writeProps(p, [id], { dx: cur + dir * (coarse ? 20 : 6) || undefined }, 'local', s.layoutId);
+    });
   },
   /** Engrave mode: move the selected items by engraving units (10 to a staff space). */
   nudge(dx: number, dy: number) {

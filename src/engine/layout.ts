@@ -1,5 +1,6 @@
 import { instrument } from '../model/instruments';
 import { colExtra } from './spacing';
+import { propsOf } from '../model/props';
 import { barAt, barMap, type BarInfo } from '../model/time';
 import { baseClef, staffShift, toWritten, writtenFifths } from '../model/transpose';
 import { WHOLE, staffKey, val, type Clef, type Flow, type Instrument, type Interval, type Layout, type NoteEvent, type PageSize, type Project } from '../model/types';
@@ -245,6 +246,11 @@ export function computePlan(project: Project, layout: Layout): Plan {
           i++;
         } else i = Math.max(j, i + 1);
       }
+    }
+    // note-spacing handles: a per-bar width nudge saved as a layout-local property on the bar
+    for (const b of plans) {
+      const dx = propsOf(project, layout.id, `${flow.id}/bar${b.info.index}`).dx ?? 0;
+      if (dx) b.natural = Math.max(30, b.natural + dx);
     }
     const widest = (fifths: number) =>
       Math.max(...staves.map((st) => Math.abs(writtenFifths(fifths, staffShift(st.ins, st.clef, !!o.transposed)))));

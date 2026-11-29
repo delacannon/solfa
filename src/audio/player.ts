@@ -190,6 +190,7 @@ function tone(t0: number, dur: number, midi: number, vel: number, sound: Sound, 
 
 /** Short audition of pitches (note entry, selection). */
 export function blip(midis: number[], sound: Sound, set?: string, dur = 0.35, vel = 0.6) {
+  if (typeof AudioContext === 'undefined') return; // tests and headless runs stay silent
   const a = audio();
   void a.resume();
   if (set) void loadSet(set);
