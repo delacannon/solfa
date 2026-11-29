@@ -20,6 +20,7 @@ const POPS: [PopKind, string, string][] = [
   ['tempo', 'Change tempo…', 'Shift T'],
   ['bars', 'Add or remove bars…', 'Shift B'],
   ['lyrics', 'Add lyric…', 'Shift L'],
+  ['chord', 'Add chord symbol…', 'Shift Q'],
 ];
 const ARTICS: [Artic, string][] = [
   ['staccato', ']'],

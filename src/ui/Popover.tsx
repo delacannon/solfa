@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { DYNAMICS } from '../model/dynamics';
 import { parseKey } from '../model/pitch';
+import { parseChordName } from '../model/chordsym';
 import { ORNAMENT_LABEL, parseOrnament } from '../model/ornaments';
 import { parseSpan, spanLabel } from '../model/spanners';
 import { activeFlow, cmd, type PopKind } from '../store';
@@ -151,6 +152,25 @@ const SPECS: Record<PopKind, Spec> = {
     hint: 'a letter or number at this bar · empty removes it',
     chips: [],
     apply: (t) => (cmd.setMark(t.trim()), true),
+  },
+  chord: {
+    title: 'Chord symbol',
+    icon: 'C7',
+    placeholder: 'Dm7',
+    hint: 'C · Dm7 · G7/B · F♯ø · B♭maj7 · sus4 · add6 · empty removes',
+    chips: ['C', 'Dm7', 'G7', 'Fmaj7', 'Am'],
+    apply: (t) => {
+      const s = t.trim();
+      if (!s) return cmd.setChordSymbol('');
+      const c = parseChordName(s);
+      return !!c && cmd.setChordSymbol(c.name);
+    },
+    describe: (t) => {
+      const s = t.trim();
+      if (!s) return 'Remove the chord symbol here';
+      const c = parseChordName(s);
+      return c ? `${c.name} at this position` : null;
+    },
   },
   lyrics: {
     title: 'Lyric',

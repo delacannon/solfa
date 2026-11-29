@@ -196,6 +196,21 @@ describe('MusicXML import', () => {
     expect(shape(back)).toEqual(shape(t));
   });
 
+  it('round-trips chord symbols through MusicXML harmony', () => {
+    const src = demoProject();
+    const f = src.flows[0];
+    const q = TPQ;
+    f.harmony = [
+      { id: 'h1', pos: 0, roman: '', name: 'C' },
+      { id: 'h2', pos: 2 * q, roman: '', name: 'Dm7' },
+      { id: 'h3', pos: 4 * q, roman: '', name: 'G7/B' },
+      { id: 'h4', pos: 6 * q, roman: '', name: 'F♯ø' },
+      { id: 'h5', pos: 8 * q, roman: '', name: 'B♭maj7' },
+    ];
+    const { project } = buildProject(parseMusicXml(toMusicXml(src, f)));
+    expect(project.flows[0].harmony?.map((h) => [h.pos, h.name])).toEqual(f.harmony.map((h) => [h.pos, h.name]));
+  });
+
   it('round-trips ornaments and single-note tremolos through MusicXML', () => {
     const src = demoProject();
     const f = src.flows[0];

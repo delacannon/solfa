@@ -93,6 +93,7 @@ export interface RawScore {
   endings?: { from: number; to: number; pass: number }[];
   marks?: { bar: number; label: string }[];
   jumps?: { bar: number; kind: JumpKind }[];
+  harmony?: { pos: number; name: string }[];
   /** things the parser had to skip, keyed by label */
   skipped: Record<string, number>;
 }
@@ -308,6 +309,8 @@ export function buildProject(raw: RawScore): Imported {
   if (marks.length) flow.marks = marks.map((m) => ({ id: uid('m'), ...m })).sort((a, b) => a.bar - b.bar);
   const jumps = (raw.jumps ?? []).filter((j) => j.bar >= 0 && j.bar < flow.bars);
   if (jumps.length) flow.jumps = jumps.map((j) => ({ id: uid('j'), ...j })).sort((a, b) => a.bar - b.bar);
+  const harm = (raw.harmony ?? []).filter((h) => h.pos >= 0 && h.name);
+  if (harm.length) flow.harmony = harm.map((h) => ({ id: uid('h'), pos: Math.round(h.pos / GRID) * GRID, roman: '', name: h.name })).sort((a, b) => a.pos - b.pos);
   flow.keys = first(raw.keys, { bar: 0, fifths: 0 }).map((k) => ({ ...k, fifths: Math.max(-7, Math.min(7, k.fifths)) }));
   flow.tempos = first(raw.tempos, { bar: 0, bpm: 96 }).map((t) => ({ ...t, bpm: Math.max(20, Math.min(300, Math.round(t.bpm))) }));
 

@@ -1,5 +1,6 @@
 import { STEP_NAMES, diatonic, fromDiatonic, midiOf } from '../../model/pitch';
 import { TPQ, type Artic, type Pitch } from '../../model/types';
+import { parseChordName, qualityOf } from '../../model/chordsym';
 import { barStarts, bump, type RawNote, type RawPart, type RawScore, type RawSpan, type RawTuplet } from './build';
 import { clefOf, dig, kid, kids, num, parseXml, spell, str } from './xml';
 
@@ -211,6 +212,19 @@ export function parseMusicXml(src: string): RawScore {
             const bpm = num2(kid(el, 'sound')?.getAttribute('tempo')) ?? metronomeBpm(metro);
             const words = types.map((t) => str(t, 'words')).filter(Boolean).join(' ');
             if (bpm) addTempo(score, bar, bpm, words);
+            break;
+          }
+          case 'harmony': {
+            if (pi !== 0) break;
+            const rs = str(el, 'root', 'root-step');
+            if (!rs) break;
+            const alt = (n: number | undefined) => (n === 1 ? '#' : n === -1 ? 'b' : n === 2 ? 'x' : n === -2 ? 'bb' : '');
+            const kindEl = kid(el, 'kind');
+            const q = qualityOf(kindEl?.textContent?.trim() ?? 'major', kindEl?.getAttribute('text') ?? undefined);
+            const bs = str(el, 'bass', 'bass-step');
+            const text = `${rs}${alt(num(el, 'root', 'root-alter'))}${q}${bs ? `/${bs}${alt(num(el, 'bass', 'bass-alter'))}` : ''}`;
+            const c = parseChordName(text);
+            if (c) (score.harmony ??= []).push({ pos: base + cur + ((num(el, 'offset') ?? 0) * TPQ) / div, name: c.name });
             break;
           }
           case 'note': {

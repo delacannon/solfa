@@ -6,6 +6,7 @@ import { clefAt } from '../model/transpose';
 import { spanNotes } from '../model/spanners';
 import { JUMP_TEXT } from '../model/types';
 import { tremStrokes } from '../model/ornaments';
+import { kindOf, parseChordName } from '../model/chordsym';
 import { TPQ, VOICES, val, type Clef, type Flow, type Pitch, type Project, type Spanner, type Tuplet } from '../model/types';
 
 const TYPE: Record<number, string> = Object.fromEntries(
@@ -26,6 +27,7 @@ export function toMusicXml(project: Project, flow: Flow): string {
       for (const b of bars) for (const t of notateStaff(flow.tracks[`${pl.id}:${si}`], b.start, b.len, b.meter, b.lead)) unit = gcd(unit, t.dur);
       for (const sp of flow.tracks[`${pl.id}:${si}`]?.spanners ?? []) unit = gcd(gcd(unit, sp.from), sp.to);
     });
+  for (const h of flow.harmony ?? []) unit = gcd(unit, h.pos);
   const ticks = (n: number) => Math.round(n / unit);
   const x: string[] = [
     '<?xml version="1.0" encoding="UTF-8"?>',
@@ -77,6 +79,16 @@ export function toMusicXml(project: Project, flow: Flow): string {
         if (b.index === 0 || clefChange) clefNow.forEach((c, i) => x.push(clefXml(c, i + 1)));
         x.push('</attributes>');
       }
+      if (pi === 0)
+        for (const h of (flow.harmony ?? []).filter((q) => q.pos >= b.start && q.pos < b.start + b.len && q.name)) {
+          const c = parseChordName(h.name);
+          if (!c) continue;
+          const off = h.pos > b.start ? `<offset>${ticks(h.pos - b.start)}</offset>` : '';
+          const bass = c.bassStep !== undefined ? `<bass><bass-step>${STEP_NAMES[c.bassStep]}</bass-step>${c.bassAlter ? `<bass-alter>${c.bassAlter}</bass-alter>` : ''}</bass>` : '';
+          x.push(
+            `<harmony><root><root-step>${STEP_NAMES[c.step]}</root-step>${c.alter ? `<root-alter>${c.alter}</root-alter>` : ''}</root><kind text="${esc(c.quality)}">${kindOf(c.quality)}</kind>${bass}${off}</harmony>`,
+          );
+        }
       const tempo = pi === 0 ? flow.tempos.find((t) => t.bar === b.index) : undefined;
       if (tempo)
         x.push(
