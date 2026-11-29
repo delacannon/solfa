@@ -1,6 +1,6 @@
 import { spellInKey } from '../../model/pitch';
 import { barLen } from '../../model/time';
-import { TPQ, type MeterChange } from '../../model/types';
+import { TPQ, val, type MeterChange } from '../../model/types';
 import { bump, type RawPart, type RawScore } from './build';
 import { splitHands, tidy, type Played } from './perform';
 
@@ -135,8 +135,9 @@ export function parseMidi(buf: ArrayBuffer): RawScore {
 
   // notation-exported files sit on the 32nd grid already; played ones get 16ths
   const all = [...voices.values()].flatMap((x) => x.notes);
-  const exact = all.filter((n) => Math.abs(n.start - Math.round(n.start / 12) * 12) <= 2).length >= all.length * 0.95;
-  const grid = exact ? 12 : 24;
+  const fine = val(32);
+  const exact = all.filter((n) => Math.abs(n.start - Math.round(n.start / fine) * fine) <= TPQ / 48).length >= all.length * 0.95;
+  const grid = exact ? fine : val(16);
   if (!exact) bump(score.skipped, 'quantised');
 
   // two tracks sharing name and channel are the two staves of one keyboard part

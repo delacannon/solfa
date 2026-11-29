@@ -1,11 +1,14 @@
+import { OTTAVA_TEXT, spanLabel } from '../model/spanners';
+import { PROPS, commonProps, type ItemKind } from '../model/props';
 import { CornerDownLeft, Download, FileDown, FileMusic, FolderOpen, Printer, Spline, Link2 } from 'lucide-react';
+import { useMemo } from 'react';
 import { useShallow } from 'zustand/react/shallow';
 import { PAGES, dynGlyphs } from '../engine/layout';
 import { describeDynamic } from '../model/dynamics';
 import { keyLabel, pitchName, sortPitches } from '../model/pitch';
 import { barAt, barMap, tempoAtBar } from '../model/time';
-import type { Artic, Dynamic, LayoutOptions, PageSize } from '../model/types';
-import { activeFlow, activeLayout, anchor, cmd, locate, staffInfo, useStore, type PopKind } from '../store';
+import { TPQ, type Artic, type Dynamic, type LayoutOptions, type PageSize, type TextFrame } from '../model/types';
+import { activeFlow, activeLayout, anchor, cmd, locate, locateSpan, propScopeOf, selectedItems, staffInfo, useStore, type PopKind } from '../store';
 import { file } from './actions';
 import { DURS, Field, G, Glyph, Kbd, Tool, durName } from './bits';
 import { Progression } from './Progression';
@@ -50,7 +53,7 @@ export function WriteRail() {
       ))}
       <div className="rail-sep" />
       <Tool tip="Rhythm dot" keys="." on={dotted} onClick={cmd.toggleDot}>
-        <Glyph code={G.d96 + ' ' + G.dot} dy={9} scale={0.85} />
+        <Glyph code={G.n4 + ' ' + G.dot} dy={9} scale={0.85} />
       </Tool>
       <Tool tip="Rest" keys="," disabled={!caret} onClick={cmd.inputRest}>
         <Glyph code={G.rest} dy={-2} />
@@ -68,7 +71,7 @@ export function WriteRail() {
         <span className="tool-text">3</span>
       </Tool>
       <Tool tip="Grace notes — lean on the note at the caret" keys="/" on={grace} disabled={!caret} onClick={cmd.toggleGrace}>
-        <Glyph code={G.d48} dy={9} scale={0.62} />
+        <Glyph code={G.n8} dy={9} scale={0.62} />
       </Tool>
       <Tool
         tip={caret ? `Voice ${voice + 1} — next voice on this staff` : sel.length ? `Voice ${voice + 1} — move selection to next voice` : `Voice ${voice + 1}`}
@@ -118,13 +121,14 @@ const TILES: { kind: PopKind; label: string; keys: string; icon: string; text?: 
   { kind: 'tempo', label: 'Tempo', keys: 'Shift T', icon: '' },
   { kind: 'dynamics', label: 'Dynamics', keys: 'Shift D', icon: G.mf },
   { kind: 'lyrics', label: 'Lyrics', keys: 'Shift L', icon: 'la', text: true },
+  { kind: 'lines', label: 'Lines', keys: 'Shift O', icon: '\ue566' },
   { kind: 'bars', label: 'Bars', keys: 'Shift B', icon: '+', text: true },
 ];
 
 const SHORTCUTS: [string, string][] = [
   ['Shift N', 'note input on / off'],
   ['A – G', 'enter pitch'],
-  ['3 – 8', '32nd … whole'],
+  ['1 – 8', '128th … whole'],
   ['. , Q', 'dot · rest · chord'],
   ['0 - =', 'natural · flat · sharp'],
   ['T  S', 'tie · slur'],
@@ -138,14 +142,21 @@ export function WriteInspector() {
   const project = useStore((s) => s.project);
   const sel = useStore((s) => s.sel);
   const selDyn = useStore((s) => s.selDyn);
+  const selSpan = useStore((s) => s.selSpan);
   const caret = useStore((s) => s.caret);
   const a = useStore(useShallow((s) => anchor(s)));
   const flow = useStore((s) => activeFlow(s));
   const bars = barMap(flow);
   const here = a ? barAt(bars, Math.min(a.pos, bars[bars.length - 1].start)) : bars[0];
+  const hasSel = useStore((s) => s.sel.length > 0 || !!s.selDyn || !!s.selSpan);
   const first = sel[0] ? locate(project, sel[0]) : null;
   let dyn: { d: Dynamic; key: string } | null = null;
   if (selDyn) for (const [key, t] of Object.entries(flow.tracks)) for (const d of t.dynamics) if (d.id === selDyn) dyn = { d, key };
+  const span = selSpan ? locateSpan(project, selSpan) : null;
+  const where = (pos: number) => {
+    const b = barAt(bars, Math.min(pos, bars[bars.length - 1].start + bars[bars.length - 1].len - 1));
+    return `${b.index + 1}, beat ${+((pos - b.start) / TPQ + 1).toFixed(2)}`;
+  };
 
   return (
     <aside className="inspector">
@@ -163,7 +174,7 @@ export function WriteInspector() {
       </section>
 
       <section>
-        <h3>{caret ? 'Caret' : sel.length ? 'Selection' : selDyn ? 'Selection' : 'Here'}</h3>
+        <h3>{caret ? 'Caret' : sel.length || selDyn || span ? 'Selection' : 'Here'}</h3>
         <div className="readout">
           {first && !caret ? (
             <>
@@ -175,7 +186,7 @@ export function WriteInspector() {
                 <dd>{staffInfo(project, first.key).player?.name}</dd>
                 <dt>Bar</dt>
                 <dd>
-                  {here.index + 1}, beat {+((first.ev.pos - here.start) / 96 + 1).toFixed(2)}
+                  {here.index + 1}, beat {+((first.ev.pos - here.start) / TPQ + 1).toFixed(2)}
                 </dd>
               </dl>
             </>
@@ -190,13 +201,50 @@ export function WriteInspector() {
                 <dd>{staffInfo(project, dyn.key).player?.name}</dd>
                 <dt>Bar</dt>
                 <dd>
-                  {barAt(bars, dyn.d.pos).index + 1}, beat {+((dyn.d.pos - barAt(bars, dyn.d.pos).start) / 96 + 1).toFixed(2)}
+                  {barAt(bars, dyn.d.pos).index + 1}, beat {+((dyn.d.pos - barAt(bars, dyn.d.pos).start) / TPQ + 1).toFixed(2)}
                 </dd>
                 <dt>Plays</dt>
                 <dd>from here until the next dynamic</dd>
               </dl>
               <p className="readout-note">
                 <Kbd>Del</Kbd> removes it · <Kbd>Shift D</Kbd> adds another
+              </p>
+            </>
+          ) : span ? (
+            <>
+              <p className="readout-big">{spanLabel(span.sp)}</p>
+              <dl>
+                <dt>Staff</dt>
+                <dd>{staffInfo(project, span.key).player?.name}</dd>
+                <dt>From</dt>
+                <dd>bar {where(span.sp.from)}</dd>
+                <dt>To</dt>
+                <dd>bar {where(span.sp.to)}</dd>
+              </dl>
+              {span.sp.kind === 'hairpin' && (
+                <div className="seg">
+                  <button className={span.sp.cresc ? 'on' : ''} onClick={() => cmd.editSpan({ cresc: true })}>
+                    Cresc. &lt;
+                  </button>
+                  <button className={!span.sp.cresc ? 'on' : ''} onClick={() => cmd.editSpan({ cresc: false })}>
+                    Dim. &gt;
+                  </button>
+                  <button className={span.sp.niente ? 'on' : ''} onClick={() => cmd.editSpan({ niente: !span.sp.niente })}>
+                    niente
+                  </button>
+                </div>
+              )}
+              {span.sp.kind === 'ottava' && (
+                <div className="seg">
+                  {[2, 1, -1, -2].map((o) => (
+                    <button key={o} className={(span.sp.octaves ?? 1) === o ? 'on' : ''} onClick={() => cmd.editSpan({ octaves: o })}>
+                      {OTTAVA_TEXT[o]}
+                    </button>
+                  ))}
+                </div>
+              )}
+              <p className="readout-note">
+                <Kbd>Alt ←/→</Kbd> moves · <Kbd>Shift Alt ←/→</Kbd> length · <Kbd>Del</Kbd> removes
               </p>
             </>
           ) : selDyn ? (
@@ -230,6 +278,7 @@ export function WriteInspector() {
         </div>
       </section>
 
+      {hasSel && <Properties />}
       <Progression />
       <section>
         <h3>Keys worth knowing</h3>
@@ -243,6 +292,87 @@ export function WriteInspector() {
         </ul>
       </section>
     </aside>
+  );
+}
+
+/** Per-item overrides of the engraver's choices, for whatever is selected. */
+export function Properties() {
+  const project = useStore((s) => s.project);
+  const layoutId = useStore((s) => s.layoutId);
+  const scope = useStore((s) => propScopeOf(s));
+  const explicit = useStore((s) => s.propScope);
+  const sel = useStore((s) => s.sel);
+  const selDyn = useStore((s) => s.selDyn);
+  const selSpan = useStore((s) => s.selSpan);
+  const items = useMemo(() => selectedItems(useStore.getState()), [sel, selDyn, selSpan, project]);
+  if (!items.length) return null;
+  const kinds = new Set<ItemKind>(items.map((x) => x.kind));
+  const specs = PROPS.filter((sp) => items.every((x) => sp.kinds.includes(x.kind)));
+  const ids = items.map((x) => x.id);
+  const set = commonProps(project, layoutId, ids, scope);
+  const eff = commonProps(project, layoutId, ids, 'effective');
+  if (!specs.length) return null;
+  return (
+    <section>
+      <h3>Properties</h3>
+      <Field label="Apply to" value="">
+        <div className="seg" title="Globally: every layout. This layout: the one on screen (parts differ from the score this way)">
+          <button className={scope === 'global' ? 'on' : ''} onClick={() => cmd.setPropScope(explicit === 'global' ? null : 'global')}>
+            Globally
+          </button>
+          <button className={scope === 'local' ? 'on' : ''} onClick={() => cmd.setPropScope(explicit === 'local' ? null : 'local')}>
+            This layout
+          </button>
+        </div>
+      </Field>
+      {specs.map((sp) => {
+        const val = set[sp.key];
+        const effective = eff[sp.key];
+        if (sp.type === 'enum')
+          return (
+            <Field key={sp.key} label={sp.label} value="">
+              <div className="seg">
+                {sp.options!.map((o) => (
+                  <button key={o.value} className={val === o.value ? 'on' : ''} onClick={() => cmd.setProps({ [sp.key]: val === o.value ? undefined : o.value })}>
+                    {o.label}
+                  </button>
+                ))}
+                <button className={val === undefined ? 'on' : ''} onClick={() => cmd.setProps({ [sp.key]: undefined })}>
+                  Auto
+                </button>
+              </div>
+            </Field>
+          );
+        if (sp.type === 'bool')
+          return (
+            <label key={sp.key} className="check">
+              <input type="checkbox" checked={!!effective} onChange={(e) => cmd.setProps({ [sp.key]: e.target.checked || undefined })} />
+              {sp.label}
+            </label>
+          );
+        return (
+          <Field key={sp.key} label={sp.label} value={typeof effective === 'number' ? `${effective}` : '0'}>
+            <input
+              type="range"
+              min={-40}
+              max={40}
+              step={0.5}
+              value={typeof effective === 'number' ? effective : 0}
+              onChange={(e) => cmd.setProps({ [sp.key]: Number(e.target.value) || undefined })}
+            />
+          </Field>
+        );
+      })}
+      <div className="row-2">
+        {(kinds.has('note') || kinds.has('slur')) && (
+          <button className="btn" onClick={() => cmd.flip()} title="Stems or a slur's curve to the other side">
+            Flip <Kbd>F</Kbd>
+          </button>
+        )}
+        <button className="btn" onClick={() => cmd.resetProps()}>Reset all</button>
+      </div>
+      <p className="readout-note">In Engrave mode the arrow keys move the selection; edits there stay in this layout.</p>
+    </section>
   );
 }
 
@@ -301,6 +431,7 @@ export function EngraveInspector() {
   const broken = flow.breaks.includes(bar);
   return (
     <aside className="inspector">
+      <Properties />
       <section>
         <h3>Page</h3>
         <PageControls opts={o} />
@@ -328,10 +459,59 @@ export function EngraveInspector() {
           <input type="checkbox" checked={o.barNumbers} onChange={(e) => cmd.setOpt({ barNumbers: e.target.checked })} />
           Bar numbers at system starts
         </label>
+        <label className="check" title="Two players of the same single-staff instrument share one staff (upper / lower voice). Condensed staves are engraved from the parts — edit there.">
+          <input type="checkbox" checked={!!o.condensed} onChange={(e) => cmd.setOpt({ condensed: e.target.checked || undefined })} />
+          Condense identical instruments
+        </label>
         <label className="check" title="Clarinets, horns, saxophones… shown as the player reads them, with their own key signature">
           <input type="checkbox" checked={!!o.transposed} onChange={(e) => cmd.setOpt({ transposed: e.target.checked })} />
           Transposed pitch (off = concert pitch)
         </label>
+      </section>
+      <section>
+        <h3>Header, footer & frames</h3>
+        <Field label="Header (pages 2+)" value="">
+          <input className="text-input" defaultValue={o.header ?? ''} placeholder="{title} — {layout}" onBlur={(e) => cmd.setOpt({ header: e.target.value || undefined })} />
+        </Field>
+        <Field label="Footer" value="">
+          <input className="text-input" defaultValue={o.footer ?? ''} placeholder="{composer}" onBlur={(e) => cmd.setOpt({ footer: e.target.value || undefined })} />
+        </Field>
+        {(o.frames ?? []).map((fr, i) => (
+          <div key={fr.id} className="frame-row">
+            <input
+              className="text-input"
+              defaultValue={fr.text}
+              onBlur={(e) => cmd.setOpt({ frames: o.frames!.map((x, j) => (j === i ? { ...x, text: e.target.value } : x)) })}
+            />
+            <select value={fr.size} onChange={(e) => cmd.setOpt({ frames: o.frames!.map((x, j) => (j === i ? { ...x, size: e.target.value as TextFrame['size'] } : x)) })}>
+              <option value="title">Title</option>
+              <option value="text">Text</option>
+              <option value="small">Small</option>
+            </select>
+            <input
+              type="number"
+              min={0}
+              title="Page (0 = every page)"
+              value={fr.page}
+              onChange={(e) => cmd.setOpt({ frames: o.frames!.map((x, j) => (j === i ? { ...x, page: Math.max(0, +e.target.value) } : x)) })}
+            />
+            <button className="btn" title="Remove" onClick={() => cmd.setOpt({ frames: o.frames!.filter((_, j) => j !== i) })}>
+              ×
+            </button>
+            <label className="frame-slider">
+              x
+              <input type="range" min={0.05} max={0.95} step={0.01} value={fr.x} onChange={(e) => cmd.setOpt({ frames: o.frames!.map((x, j) => (j === i ? { ...x, x: +e.target.value } : x)) }, false)} />
+            </label>
+            <label className="frame-slider">
+              y
+              <input type="range" min={0.03} max={0.97} step={0.01} value={fr.y} onChange={(e) => cmd.setOpt({ frames: o.frames!.map((x, j) => (j === i ? { ...x, y: +e.target.value } : x)) }, false)} />
+            </label>
+          </div>
+        ))}
+        <button className="btn wide" onClick={() => cmd.setOpt({ frames: [...(o.frames ?? []), { id: `fr${Date.now().toString(36)}`, page: 1, x: 0.5, y: 0.5, text: 'Text', size: 'text' as const }] })}>
+          Add text frame
+        </button>
+        <p className="readout-note">Tokens: {'{title} {subtitle} {composer} {layout} {page}'}</p>
       </section>
       <section>
         <h3>System break</h3>
@@ -340,7 +520,9 @@ export function EngraveInspector() {
           {broken ? `Remove break before bar ${bar + 1}` : `Break system before bar ${bar + 1}`}
           <Kbd>Shift S</Kbd>
         </button>
-        <p className="readout-note">Click any bar to choose where the break goes. Options apply to “{layout.name}” only.</p>
+        <p className="readout-note">
+          Click any bar to choose where the break goes. <Kbd>Alt ←/→</Kbd> widens / narrows the clicked bar. Options apply to “{layout.name}” only.
+        </p>
       </section>
     </aside>
   );

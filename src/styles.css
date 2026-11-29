@@ -1,3 +1,22 @@
+/* Engraving fonts, vendored (SIL OFL): Bravura (SMuFL music glyphs) and Academico (score text). */
+@font-face {
+  font-family: 'Bravura';
+  src: url('./assets/fonts/Bravura.woff2') format('woff2');
+  font-display: block;
+}
+@font-face {
+  font-family: 'Academico';
+  src: url('./assets/fonts/Academico.woff2') format('woff2');
+  font-weight: normal;
+  font-display: block;
+}
+@font-face {
+  font-family: 'Academico';
+  src: url('./assets/fonts/AcademicoBold.woff2') format('woff2');
+  font-weight: bold;
+  font-display: block;
+}
+
 /* Solfa — engraver's desk at night: warm ink chrome, cream paper, vermilion edits, brass playback. */
 :root {
   --bg: #100e0b;
@@ -559,6 +578,93 @@ button:disabled {
   stroke: var(--accent-ink) !important;
 }
 
+/* the Solfa renderer's own ink */
+.page-ink text.mus {
+  font-family: 'Bravura';
+  font-size: 40px;
+}
+.page-ink text.mus.small {
+  font-size: 32px;
+}
+.page-ink text.mus.grace,
+.page-ink text.grace {
+  font-family: 'Bravura';
+  font-size: 26px;
+}
+.page-ink text.t-lyric {
+  font-family: 'Academico', serif;
+  font-size: 13px;
+}
+.page-ink text.mus.brace {
+  font-family: 'Bravura';
+  font-size: 40px;
+}
+
+.page-ink text.t-ending {
+  font-family: 'Academico', serif;
+  font-size: 13px;
+  font-weight: bold;
+}
+.page-ink text.t-header,
+.page-ink text.t-footer,
+.page-ink text.t-frame-small {
+  font-family: 'Academico', serif;
+  font-size: 13px;
+}
+.page-ink text.t-frame-text {
+  font-family: 'Academico', serif;
+  font-size: 17px;
+}
+.page-ink text.t-frame-title {
+  font-family: 'Instrument Serif', 'Academico', serif;
+  font-size: 34px;
+}
+.page-ink text.t-jump {
+  font-family: 'Academico', serif;
+  font-size: 14px;
+  font-weight: bold;
+  font-style: italic;
+}
+.page-ink text.t-mark {
+  font-family: 'Academico', serif;
+  font-size: 16px;
+  font-weight: bold;
+}
+
+/* spanners: strokes stay strokes when selected, the click box stays invisible */
+.page-ink .span {
+  cursor: pointer;
+}
+.page:not(.live) .span {
+  cursor: default;
+}
+.page-ink .sel path.st,
+.page-ink .sel circle.st {
+  fill: none !important;
+}
+.page-ink .sel rect.hit,
+.page-ink rect.hit {
+  fill: transparent !important;
+  stroke: none !important;
+}
+.page-ink text.t-ottava,
+.page-ink text.t-line,
+.page-ink text.t-gliss {
+  font-family: 'Academico', serif;
+  font-style: italic;
+  font-weight: bold;
+  font-size: 15px;
+}
+.page-ink text.t-gliss {
+  font-weight: normal;
+  font-size: 11px;
+}
+.page-ink text.t-pedal,
+.page-ink text.t-trill {
+  font-family: 'Bravura';
+  font-size: 36px;
+}
+
 .guide {
   fill: none;
   stroke: #3b82a6;
@@ -912,6 +1018,51 @@ input[type='range']:hover::-webkit-slider-thumb {
   color: var(--text);
   box-shadow: 0 0 0 1px var(--line-strong);
 }
+.text-input {
+  width: 100%;
+  padding: 6px 8px;
+  border-radius: 7px;
+  background: var(--bg);
+  border: 1px solid var(--line);
+  color: var(--text);
+  font-size: 12.5px;
+}
+.frame-row {
+  display: grid;
+  grid-template-columns: 1fr 62px 44px 26px;
+  gap: 5px;
+  align-items: center;
+  margin-bottom: 6px;
+}
+.frame-row select,
+.frame-row input[type='number'] {
+  background: var(--bg);
+  border: 1px solid var(--line);
+  color: var(--text);
+  border-radius: 6px;
+  padding: 4px;
+  font-size: 12px;
+}
+.frame-slider {
+  grid-column: span 2;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 11px;
+  color: var(--mute);
+}
+.frame-slider input {
+  flex: 1;
+}
+
+.row-2 {
+  display: flex;
+  gap: 8px;
+}
+.row-2 .btn {
+  flex: 1;
+}
+
 .check {
   display: flex;
   align-items: center;

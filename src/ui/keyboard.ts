@@ -2,10 +2,11 @@ import { useEffect } from 'react';
 import { cmd, useStore, type PopKind } from '../store';
 import type { Artic, Mode } from '../model/types';
 import { file } from './actions';
+import { DURS } from './bits';
 
 const MODES: Mode[] = ['setup', 'write', 'engrave', 'play', 'print'];
-const DUR_KEYS: Record<string, number> = { '3': 12, '4': 24, '5': 48, '6': 96, '7': 192, '8': 384 };
-const POP_KEYS: Record<string, PopKind> = { D: 'dynamics', M: 'meter', K: 'key', T: 'tempo', B: 'bars', L: 'lyrics' };
+const DUR_KEYS: Record<string, number> = Object.fromEntries(DURS.map((d) => [d.key, d.base]));
+const POP_KEYS: Record<string, PopKind> = { D: 'dynamics', M: 'meter', K: 'key', T: 'tempo', B: 'bars', L: 'lyrics', O: 'lines', A: 'rehearsal' };
 const ARTIC_KEYS: Record<string, Artic> = { ']': 'staccato', '[': 'accent', "'": 'tenuto', '\\': 'marcato' };
 const STEP: Record<string, number> = { c: 0, d: 1, e: 2, f: 3, g: 4, a: 5, b: 6 };
 
@@ -66,8 +67,22 @@ function onKey(e: KeyboardEvent) {
     return cmd.clearSelection();
   }
   if (s.mode === 'engrave' && e.shiftKey && k === 'S') return done(), cmd.toggleBreak();
+  // Engrave mode: Alt+arrows widen / narrow the marked bar (note spacing)
+  if (s.mode === 'engrave' && e.altKey && (k === 'ArrowLeft' || k === 'ArrowRight') && !s.sel.length && !s.selDyn && !s.selSpan)
+    return done(), cmd.barWidth(k === 'ArrowRight' ? 1 : -1, e.shiftKey);
+  // Engrave mode: arrows push the selected item around (Ctrl is taken; Shift moves by a staff space)
+  if (s.mode === 'engrave' && /^Arrow/.test(k) && (s.sel.length || s.selDyn || s.selSpan)) {
+    const d = e.shiftKey ? 10 : 2.5;
+    const [dx, dy] = { ArrowLeft: [-d, 0], ArrowRight: [d, 0], ArrowUp: [0, -d], ArrowDown: [0, d] }[k as 'ArrowLeft']!;
+    return done(), cmd.nudge(dx, dy);
+  }
+  if ((s.mode === 'write' || s.mode === 'engrave') && !e.shiftKey && k.toLowerCase() === 'f' && !s.caret) {
+    if (s.sel.length || s.selSpan) return done(), cmd.flip();
+  }
   if (s.mode !== 'write') return;
 
+  // a selected line: Alt+←/→ moves it, Shift+Alt+←/→ lengthens or shortens it
+  if (s.selSpan && e.altKey && (k === 'ArrowLeft' || k === 'ArrowRight')) return done(), cmd.moveSpan(k === 'ArrowRight' ? 1 : -1, e.shiftKey);
   if (e.altKey && (k === 'ArrowUp' || k === 'ArrowDown')) return done(), cmd.transpose(e.shiftKey ? 'semi' : 'step', k === 'ArrowUp' ? 1 : -1);
   if (e.altKey) return;
 
@@ -94,7 +109,7 @@ function onKey(e: KeyboardEvent) {
     case ',':
       return s.caret ? cmd.inputRest() : undefined;
     case ';':
-      return done(), cmd.triplet();
+      return done(), s.caret ? cmd.openPopover('tuplet') : cmd.triplet();
     case '/':
       return done(), cmd.toggleGrace();
     case '0':
@@ -108,7 +123,9 @@ function onKey(e: KeyboardEvent) {
   if (ARTIC_KEYS[k]) return done(), cmd.toggleArtic(ARTIC_KEYS[k]);
   const lower = k.toLowerCase();
   if (e.shiftKey) return;
+  if (lower === 'i' && s.caret) return done(), cmd.toggleInsert();
   if (lower in STEP && s.caret) return done(), cmd.inputPitch(STEP[lower]);
+  if (!s.caret && s.sel.length && (lower === 'n' || lower === 'm')) return done(), cmd.crossStaff(lower === 'n' ? 'up' : 'down');
   if (lower === 'q') return cmd.toggleChord();
   if (lower === 'v') return cmd.setVoice(s.voice + 1);
   if (lower === 't') return cmd.tie();

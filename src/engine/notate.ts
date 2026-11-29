@@ -1,4 +1,4 @@
-import { GRID, type NoteEvent, type Track, type Tuplet } from '../model/types';
+import { GRID, WHOLE, val, type NoteEvent, type Track, type Tuplet } from '../model/types';
 import type { Meter } from '../model/time';
 
 export interface Token {
@@ -7,53 +7,60 @@ export interface Token {
   pos: number;
   dur: number;
   rest: boolean;
-  /** undotted base value in ticks (384 = whole … 12 = 32nd) */
+  /** undotted base value in ticks (`val(1)` = whole … `val(128)`) */
   base: number;
-  dots: 0 | 1;
+  dots: Dots;
   tiePrev: boolean;
   tieNext: boolean;
   /** first token of its event */
   first: boolean;
   fullBar?: boolean;
   voice: number;
-  /** id of the tuplet this token sits in; `base` / `dots` are then the written (scaled) value */
+  /** id of the innermost tuplet this token sits in; `base` / `dots` are then the written (scaled) value */
   tuplet?: string;
+  /** every tuplet around this token, outermost first (nested tuplets) */
+  tuplets?: string[];
 }
+
+export type Dots = 0 | 1 | 2;
+const DOT: Record<Dots, number> = { 0: 1, 1: 1.5, 2: 1.75 };
 
 interface Piece {
   pos: number;
   dur: number;
   base: number;
-  dots: 0 | 1;
+  dots: Dots;
 }
 
-const BASES = [384, 192, 96, 48, 24, 12];
+const BASES = [1, 2, 4, 8, 16, 32, 64, 128].map(val);
+/** dotted quarter: the beat of compound meters */
+const DQ = val(8) * 3;
 const isCompound = (m: Meter) => m.den === 8 && m.num % 3 === 0 && m.num >= 6;
 
 /** Split [start,end) (bar-relative ticks) into notatable values following metric conventions. */
 export function splitSpan(start: number, end: number, meter: Meter, rest: boolean): Piece[] {
   const out: Piece[] = [];
   const compound = isCompound(meter);
-  const beat = compound ? 144 : 384 / meter.den;
-  const mid = !compound && meter.num === 4 && meter.den === 4 ? 192 : meter.num === 2 && meter.den === 2 ? 192 : 0;
+  const beat = compound ? DQ : WHOLE / meter.den;
+  const mid = (!compound && meter.num === 4 && meter.den === 4) || (meter.num === 2 && meter.den === 2) ? val(2) : 0;
   let p = start;
   let guard = 0;
   while (p < end && guard++ < 512) {
     let piece: Piece | null = null;
     if (compound) {
-      const g = Math.floor(p / 144) * 144;
+      const g = Math.floor(p / DQ) * DQ;
       const rel = p - g;
       if (rel === 0) {
-        for (const d of [576, 288, 144]) {
-          if (p + d <= end && (d === 144 || !rest)) {
+        for (const d of [DQ * 4, DQ * 2, DQ]) {
+          if (p + d <= end && (d === DQ || !rest)) {
             piece = { pos: p, dur: d, base: d / 1.5, dots: 1 };
             break;
           }
         }
       }
       if (!piece) {
-        const lim = Math.min(end, g + 144);
-        piece = pick(rel, lim - g, rest, 48, 0);
+        const lim = Math.min(end, g + DQ);
+        piece = pick(rel, lim - g, rest, val(8), 0);
         piece.pos += g;
       }
     } else {
@@ -68,14 +75,17 @@ export function splitSpan(start: number, end: number, meter: Meter, rest: boolea
 function pick(p: number, end: number, rest: boolean, beat: number, mid: number): Piece {
   const left = end - p;
   for (const base of BASES) {
-    for (const dots of [1, 0] as const) {
-      const d = dots ? base * 1.5 : base;
+    for (const dots of [2, 1, 0] as const) {
+      const d = base * DOT[dots];
       if (d > left) continue;
       const aligned = p % base === 0;
       const crossesMid = mid > 0 && p < mid && p + d > mid && p !== 0;
       if (rest) {
         if (dots || !aligned) continue;
-        if (mid > 0 && p < mid && p + d > mid && d < 384) continue;
+        if (mid > 0 && p < mid && p + d > mid && d < WHOLE) continue;
+      } else if (dots === 2) {
+        // double dots only from the start of their own span, never hiding the half bar
+        if (base < val(16) || p % (base * 4) !== 0 || crossesMid) continue;
       } else if (dots) {
         if (!(p % (base * 2) === 0 || (aligned && base >= beat))) continue;
         if (crossesMid) continue;
@@ -83,7 +93,7 @@ function pick(p: number, end: number, rest: boolean, beat: number, mid: number):
         if (crossesMid) continue;
       } else {
         // syncopation: only as one exact value
-        const sync = base <= 192 && base >= 24 && p % (base / 2) === 0 && d === left;
+        const sync = base <= val(2) && base >= val(16) && p % (base / 2) === 0 && d === left;
         if (!sync) continue;
         if (crossesMid && !(p === beat && d === 2 * beat)) continue;
         // an off-beat value shorter than the beat may not hide a beat: write it as two tied notes
@@ -92,7 +102,7 @@ function pick(p: number, end: number, rest: boolean, beat: number, mid: number):
       return { pos: p, dur: d, base, dots };
     }
   }
-  return { pos: p, dur: GRID, base: GRID, dots: 0 };
+  return { pos: p, dur: Math.min(GRID, left), base: GRID, dots: 0 };
 }
 
 /** Notate the events of one voice inside [from, to) of a bar, rests included. */
@@ -131,17 +141,45 @@ function notateSpan(events: NoteEvent[], barStart: number, from: number, to: num
   return any;
 }
 
-/** Notate a tuplet: its inside is a small bar of `actual` units, written at scaled-up values. */
-function notateTuplet(events: NoteEvent[], tp: Tuplet, voice: number, out: Token[]) {
+const inside = (o: Tuplet, t: Tuplet) => o !== t && o.pos <= t.pos && t.pos + t.span <= o.pos + o.span && o.span > t.span;
+
+/** Notate [from, to) of one voice: tuplets at the top level of the span, plain music between them. */
+function notateRegion(events: NoteEvent[], tuplets: Tuplet[], barStart: number, from: number, to: number, meter: Meter, voice: number, out: Token[]): boolean {
+  const here = tuplets.filter((t) => t.pos >= from && t.pos + t.span <= to);
+  const top = here.filter((t) => !here.some((o) => inside(o, t))).sort((a, b) => a.pos - b.pos);
+  let any = top.length > 0;
+  let cursor = from;
+  for (const tp of top) {
+    if (tp.pos < cursor) continue;
+    if (tp.pos > cursor) any = notateSpan(events, barStart, cursor, tp.pos, meter, voice, out) || any;
+    notateTuplet(events, here, tp, voice, out);
+    cursor = tp.pos + tp.span;
+  }
+  if (cursor < to) any = notateSpan(events, barStart, cursor, to, meter, voice, out) || any;
+  return any;
+}
+
+/**
+ * Notate a tuplet: its inside is a small bar of `actual` units, written at scaled-up values.
+ * Tuplets inside it are notated the same way, one level down.
+ */
+function notateTuplet(events: NoteEvent[], tuplets: Tuplet[], tp: Tuplet, voice: number, out: Token[]) {
   const k = tp.actual / tp.normal;
-  const unit = (tp.span * k) / tp.actual;
-  const inner: Meter = { num: tp.actual, den: 384 / unit };
+  const span = Math.round(tp.span * k);
+  const unit = span / tp.actual;
+  const inner: Meter = { num: tp.actual, den: WHOLE / unit };
+  const scale = (x: number) => Math.round((x - tp.pos) * k);
   const scaled = events
     .filter((e) => e.pos < tp.pos + tp.span && e.pos + e.dur > tp.pos)
-    .map((e) => ({ ...e, pos: Math.round((e.pos - tp.pos) * k), dur: Math.round(e.dur * k) }));
+    .map((e) => ({ ...e, pos: scale(e.pos), dur: Math.round(e.dur * k) }));
+  const nested = tuplets.filter((t) => inside(tp, t)).map((t) => ({ ...t, pos: scale(t.pos), span: Math.round(t.span * k) }));
   const toks: Token[] = [];
-  notateSpan(scaled, 0, 0, Math.round(tp.span * k), inner, voice, toks);
-  for (const t of toks) out.push({ ...t, pos: tp.pos + Math.round(t.pos / k), dur: Math.round(t.dur / k), tuplet: tp.id });
+  notateRegion(scaled, nested, 0, 0, span, inner, voice, toks);
+  for (const t of toks) {
+    const pos = tp.pos + Math.round(t.pos / k);
+    const end = tp.pos + Math.round((t.pos + t.dur) / k);
+    out.push({ ...t, pos, dur: end - pos, tuplet: t.tuplet ?? tp.id, tuplets: [tp.id, ...(t.tuplets ?? [])] });
+  }
 }
 
 /**
@@ -164,20 +202,10 @@ export function notateBar(events: NoteEvent[], barStart: number, len: number, me
     }
     return out;
   }
-  const barEnd = barStart + len;
-  const inBar = tuplets.filter((t) => t.pos >= barStart && t.pos + t.span <= barEnd).sort((a, b) => a.pos - b.pos);
   const tokens: Token[] = [];
-  let any = inBar.length > 0;
-  let cursor = barStart;
-  for (const tp of inBar) {
-    if (tp.pos < cursor) continue;
-    if (tp.pos > cursor) any = notateSpan(events, barStart, cursor, tp.pos, meter, voice, tokens) || any;
-    notateTuplet(events, tp, voice, tokens);
-    cursor = tp.pos + tp.span;
-  }
-  if (cursor < barEnd) any = notateSpan(events, barStart, cursor, barEnd, meter, voice, tokens) || any;
+  const any = notateRegion(events, tuplets, barStart, barStart, barStart + len, meter, voice, tokens);
   if (!any)
-    return [{ evId: null, pos: barStart, dur: len, rest: true, base: 384, dots: 0, tiePrev: false, tieNext: false, first: false, fullBar: true, voice }];
+    return [{ evId: null, pos: barStart, dur: len, rest: true, base: WHOLE, dots: 0, tiePrev: false, tieNext: false, first: false, fullBar: true, voice }];
   return tokens;
 }
 
@@ -209,4 +237,3 @@ export function notateStaff(track: Track | undefined, barStart: number, len: num
     );
 }
 
-export const VEX_DUR: Record<number, string> = { 384: 'w', 192: 'h', 96: 'q', 48: '8', 24: '16', 12: '32' };

@@ -3,7 +3,7 @@ import type { Clef, Instrument, Interval, Pitch, Track } from './types';
 
 /** Octave clefs are a display transposition of their own. */
 const CLEF_SHIFT: Partial<Record<Clef, Interval>> = { treble8vb: { chromatic: -12, diatonic: -7 } };
-export const plainClef = (clef: Clef): Exclude<Clef, 'treble8vb'> => (clef === 'treble8vb' ? 'treble' : clef);
+export const plainClef = (clef: Clef): Exclude<Clef, 'treble8vb' | 'perc'> => (clef === 'treble8vb' ? 'treble' : clef === 'perc' ? 'treble' : clef);
 
 /**
  * How a staff is written relative to how it sounds. Octave transposers (piccolo, contrabass,

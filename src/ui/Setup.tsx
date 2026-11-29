@@ -1,3 +1,4 @@
+import { TPQ } from '../model/types';
 import { ArrowDown, ArrowUp, Copy, Plus, Search, Trash2, X } from 'lucide-react';
 import { useState } from 'react';
 import { FAMILIES, INSTRUMENTS, instrument } from '../model/instruments';
@@ -47,9 +48,9 @@ function FlowFields({ id, bars, meter, keyName, bpm, text, pickup }: { id: strin
       {field('♩ =', String(bpm), 52, (v) => /^\d{2,3}$/.test(v) && +v >= 20 && +v <= 300 && (cmd.editFlow(id, { bpm: +v }), true), 'beats per minute, 20–300')}
       {field(
         'Pickup',
-        pickup ? String(+(pickup / 96).toFixed(3)) : '0',
+        pickup ? String(+(pickup / TPQ).toFixed(3)) : '0',
         52,
-        (v) => /^\d*\.?\d+$/.test(v) && (cmd.editFlow(id, { pickup: +v * 96 }), true),
+        (v) => /^\d*\.?\d+$/.test(v) && (cmd.editFlow(id, { pickup: +v * TPQ }), true),
         'length of a short first bar in quarter notes — 1, 1.5 … (0 for none)',
       )}
       {field('Marking', text, 110, (v) => (cmd.editFlow(id, { tempoText: v }), true), 'tempo words, like Andante (empty for none)')}

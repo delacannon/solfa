@@ -1,4 +1,4 @@
-import { activeLayout, cmd, useStore, type PopKind } from '../store';
+import { activeLayout, cmd, locateSpan, useStore, type PopKind } from '../store';
 import type { Artic, Mode } from '../model/types';
 import { file } from './actions';
 import { DURS } from './bits';
@@ -57,10 +57,44 @@ export function commands(): Command[] {
     { id: 'zoom.reset', title: 'Zoom to 100 %', group: 'View', keys: 'Ctrl 0', run: () => cmd.setZoom(1) },
     ...s.project.layouts.map((l) => ({ id: `layout.${l.id}`, title: `Show layout: ${l.name}`, group: 'Layouts', run: () => cmd.setLayout(l.id) })),
     ...s.project.flows.map((f, i) => ({ id: `flow.${f.id}`, title: `Go to flow: ${f.title || `Flow ${i + 1}`}`, group: 'Flows', run: () => cmd.setFlow(f.id) })),
-    { id: 'write.triplet', title: 'Triplet at the caret', group: 'Write', keys: ';', run: write(() => cmd.triplet()) },
+    { id: 'write.triplet', title: 'Triplet at the caret', group: 'Write', run: write(() => cmd.triplet()) },
+    { id: 'write.tuplet', title: 'Tuplet at the caret… (3:2, 5:4, 7:4)', group: 'Write', keys: ';', run: write(() => cmd.openPopover('tuplet')) },
+    { id: 'write.insert', title: 'Insert mode on / off (push music right)', group: 'Write', keys: 'I', run: write(() => cmd.toggleInsert()) },
     { id: 'write.grace', title: 'Grace notes on / off', group: 'Write', keys: '/', run: write(() => cmd.toggleGrace()) },
     ...[0, 1, 2, 3].map((v) => ({ id: `write.voice${v}`, title: `Voice ${v + 1} — write into it, or move the selection there`, group: 'Write', run: write(() => cmd.setVoice(v)) })),
     ...(['treble', 'bass', 'alto', 'tenor', 'treble8vb'] as const).map((c) => ({ id: `write.clef.${c}`, title: `Clef from this bar: ${c === 'treble8vb' ? 'treble, octave lower' : c}`, group: 'Notations', run: write(() => cmd.setClef(c)) })),
+    { id: 'write.lines', title: 'Lines… (8va, pedal, trill, gliss, hairpin, line)', group: 'Notations', keys: 'Shift O', run: write(() => cmd.openPopover('lines')) },
+    ...(
+      [
+        ['cresc', 'Crescendo hairpin over the selection', { kind: 'hairpin', cresc: true }],
+        ['dim', 'Diminuendo hairpin over the selection', { kind: 'hairpin', cresc: false }],
+        ['8va', 'Octave line 8va (written an octave lower)', { kind: 'ottava', octaves: 1 }],
+        ['8vb', 'Octave line 8vb (written an octave higher)', { kind: 'ottava', octaves: -1 }],
+        ['15ma', 'Octave line 15ma', { kind: 'ottava', octaves: 2 }],
+        ['ped', 'Pedal line over the selection', { kind: 'pedal' }],
+        ['tr', 'Trill over the selection', { kind: 'trill' }],
+        ['gliss', 'Glissando between the selected notes', { kind: 'gliss' }],
+        ['line', 'Plain line over the selection', { kind: 'line' }],
+      ] as const
+    ).map(([id, title, spec]) => ({ id: `write.span.${id}`, title, group: 'Notations', run: write(() => cmd.addSpanner(spec)) })),
+    { id: 'write.cross.up', title: 'Cross-staff: draw on the staff above (N)', group: 'Notations', run: write(() => cmd.crossStaff('up')) },
+    { id: 'write.cross.down', title: 'Cross-staff: draw on the staff below (M)', group: 'Notations', run: write(() => cmd.crossStaff('down')) },
+    { id: 'write.span.flip', title: 'Selected hairpin: crescendo ↔ diminuendo', group: 'Notations', run: () => flipHairpin() },
+    { id: 'write.mark', title: 'Rehearsal mark at this bar…', group: 'Notations', keys: 'Shift A', run: write(() => cmd.openPopover('rehearsal')) },
+    { id: 'write.ending1', title: '1st ending over the marked bars (on / off)', group: 'Notations', run: write(() => cmd.toggleEnding(1)) },
+    { id: 'write.ending2', title: '2nd ending over the marked bars (on / off)', group: 'Notations', run: write(() => cmd.toggleEnding(2)) },
+    ...(
+      [
+        ['segno', 'Segno sign at this bar'],
+        ['coda', 'Coda sign at this bar'],
+        ['fine', 'Fine after this bar'],
+        ['toCoda', 'To Coda after this bar'],
+        ['dcFine', 'D.C. al Fine after this bar'],
+        ['dcCoda', 'D.C. al Coda after this bar'],
+        ['dsFine', 'D.S. al Fine after this bar'],
+        ['dsCoda', 'D.S. al Coda after this bar'],
+      ] as const
+    ).map(([kind, title]) => ({ id: `write.jump.${kind}`, title: `${title} (on / off)`, group: 'Notations', run: write(() => cmd.toggleJump(kind)) })),
     { id: 'write.repeat.start', title: 'Repeat barline: start at this bar (on / off)', group: 'Notations', run: write(() => cmd.toggleRepeat('start')) },
     { id: 'write.repeat.end', title: 'Repeat barline: end after this bar (on / off)', group: 'Notations', run: write(() => cmd.toggleRepeat('end')) },
     { id: 'view.transposed', title: 'Concert pitch / transposed pitch (this layout)', group: 'View', run: () => cmd.setOpt({ transposed: !activeLayout().opts.transposed }) },
@@ -78,4 +112,10 @@ export function commands(): Command[] {
     { id: 'file.midi', title: 'Export MIDI', group: 'File', run: file.midi },
     { id: 'file.print', title: 'Print / save as PDF', group: 'File', keys: 'Ctrl P', run: file.print },
   ];
+}
+
+function flipHairpin() {
+  const s = useStore.getState();
+  const at = s.selSpan ? locateSpan(s.project, s.selSpan) : null;
+  if (at?.sp.kind === 'hairpin') cmd.editSpan({ cresc: !at.sp.cresc });
 }

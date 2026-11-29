@@ -10,7 +10,8 @@ const i = (
   samples?: string,
   /** sounding relative to written: [semitones, staff steps] */
   tr?: [number, number],
-): Instrument => ({ id, name, abbr, family, staves, sound, samples, ...(tr ? { transpose: { chromatic: tr[0], diatonic: tr[1] } } : {}) });
+  perc?: number,
+): Instrument => ({ id, name, abbr, family, staves, sound, samples, ...(tr ? { transpose: { chromatic: tr[0], diatonic: tr[1] } } : {}), ...(perc !== undefined ? { perc } : {}) });
 
 export const INSTRUMENTS: Instrument[] = [
   i('piccolo', 'Piccolo', 'Picc.', 'Woodwinds', ['treble'], 'wind', 'flute', [12, 7]),
@@ -31,6 +32,11 @@ export const INSTRUMENTS: Instrument[] = [
   i('harpsichord', 'Harpsichord', 'Hpsd.', 'Keyboards', ['treble', 'bass'], 'pluck'),
   i('harp', 'Harp', 'Hp.', 'Plucked', ['treble', 'bass'], 'pluck', 'harp'),
   i('guitar', 'Guitar', 'Gtr.', 'Plucked', ['treble'], 'pluck', 'guitar-acoustic', [-12, -7]),
+  i('snare', 'Snare Drum', 'S.D.', 'Percussion', ['perc'], 'drum', undefined, undefined, 38),
+  i('bassdrum', 'Bass Drum', 'B.D.', 'Percussion', ['perc'], 'drum', undefined, undefined, 36),
+  i('crash', 'Crash Cymbal', 'Cym.', 'Percussion', ['perc'], 'drum', undefined, undefined, 49),
+  i('triangle', 'Triangle', 'Trgl.', 'Percussion', ['perc'], 'drum', undefined, undefined, 81),
+  i('woodblock', 'Woodblock', 'W.B.', 'Percussion', ['perc'], 'drum', undefined, undefined, 76),
   i('xylophone', 'Xylophone', 'Xyl.', 'Percussion', ['treble'], 'mallet', 'xylophone', [12, 7]),
   i('marimba', 'Marimba', 'Mar.', 'Percussion', ['treble', 'bass'], 'mallet'),
   i('vibraphone', 'Vibraphone', 'Vib.', 'Percussion', ['treble'], 'mallet'),

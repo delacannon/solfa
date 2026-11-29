@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type PointerEvent } from 'react';
-import { barGeoAt, computePlan, drawPage, hitBar, hitToken, xAt, type BarGeo, type Geometry } from '../engine/layout';
+import { barGeoAt, computePlan, hitBar, hitToken, xAt, type BarGeo, type Geometry } from '../engine/layout';
 import { fromDiatonic, keyAlter } from '../model/pitch';
 import { barMap } from '../model/time';
 import { plainClef, toConcert } from '../model/transpose';
@@ -7,6 +7,9 @@ import { GRID, type Clef, type Pitch } from '../model/types';
 import { activeLayout, anchor, cmd, useStore, type Caret } from '../store';
 import { ContextMenu, type MenuState } from './ContextMenu';
 import { DURS, Glyph, Kbd } from './bits';
+import { setGeometry } from './geoCache';
+import { drawPageSolfa } from '../engine/render';
+import { condenseProject } from '../model/condense';
 import { Popover } from './Popover';
 
 interface Mark {
@@ -32,7 +35,7 @@ function ledgers(step: number): number[] {
 }
 
 /** Diatonic index of the top staff line. */
-const TOP_LINE: Record<Clef, number> = { treble: 38, bass: 26, alto: 32, tenor: 30, treble8vb: 38 };
+const TOP_LINE: Record<Clef, number> = { treble: 38, bass: 26, alto: 32, tenor: 30, treble8vb: 38, perc: 38 };
 
 interface Ghost {
   page: number;
@@ -49,6 +52,7 @@ export function ScoreView({ interactive = true, guides = false }: { interactive?
   const zoom = useStore((s) => s.zoom);
   const sel = useStore((s) => s.sel);
   const selDyn = useStore((s) => s.selDyn);
+  const selSpan = useStore((s) => s.selSpan);
   const caret = useStore((s) => s.caret);
   const spot = useStore((s) => s.spot);
   const playPos = useStore((s) => s.playPos);
@@ -61,12 +65,13 @@ export function ScoreView({ interactive = true, guides = false }: { interactive?
   const mode = useStore((s) => s.mode);
   const loop = useStore((s) => s.loop);
 
-  const plan = useMemo(() => computePlan(project, layout), [project, layout]);
+  const drawn = useMemo(() => (layout.opts.condensed ? condenseProject(project, layout) : { project, layout }), [project, layout]);
+  const plan = useMemo(() => computePlan(drawn.project, drawn.layout), [drawn]);
   const hosts = useRef<(HTMLDivElement | null)[]>([]);
   const pageEls = useRef<(HTMLDivElement | null)[]>([]);
   const wrap = useRef<HTMLDivElement>(null);
   const scroller = useRef<HTMLDivElement>(null);
-  const [geo, setGeo] = useState<Geometry>({ bars: [] });
+  const [geo, setGeo] = useState<Geometry>({ bars: [], spans: [] });
   const [menu, setMenu] = useState<MenuState | null>(null);
   const [ghost, setGhost] = useState<Ghost | null>(null);
   // rubber-band selection: press on empty paper and drag
@@ -82,17 +87,21 @@ export function ScoreView({ interactive = true, guides = false }: { interactive?
 
   useLayoutEffect(() => {
     const bars: BarGeo[] = [];
+    const spans: Geometry['spans'] = [];
     plan.pages.forEach((_, i) => {
       const host = hosts.current[i];
       if (!host) return;
       try {
-        bars.push(...drawPage(plan, project, i, host).bars);
+        const g = drawPageSolfa(plan, drawn.project, i, host);
+        bars.push(...g.bars);
+        spans.push(...g.spans);
       } catch (err) {
         console.error('engraving failed on page', i + 1, err);
       }
     });
-    setGeo({ bars });
-  }, [plan, project]);
+    setGeo({ bars, spans });
+    setGeometry({ bars, spans });
+  }, [plan, drawn]);
 
   // selection colouring lives outside the engraving pass → instant
   useLayoutEffect(() => {
@@ -101,7 +110,8 @@ export function ScoreView({ interactive = true, guides = false }: { interactive?
     root.querySelectorAll('.sel').forEach((n) => n.classList.remove('sel'));
     for (const id of sel) root.querySelectorAll(`[id^="vf-${id}_"]`).forEach((n) => n.classList.add('sel'));
     if (selDyn) root.querySelector(`[data-dyn="${selDyn}"]`)?.classList.add('sel');
-  }, [sel, selDyn, geo]);
+    if (selSpan) root.querySelectorAll(`[data-span="${selSpan}"]`).forEach((n) => n.classList.add('sel'));
+  }, [sel, selDyn, selSpan, geo]);
 
   const caretMark = markOf(geo, caret);
   const spotMark = markOf(geo, caret ? null : spot);
@@ -192,6 +202,9 @@ export function ScoreView({ interactive = true, guides = false }: { interactive?
     // a dynamic's text box is tall and can lie over the staff below: a note under the pointer wins
     const dyn = (e.target as Element).closest('[data-dyn]');
     if (dyn && !hit.tok?.evId && !s.caret) return cmd.selectDyn(dyn.getAttribute('data-dyn')!);
+    // a line (slur, hairpin, octave line …): a note under the pointer wins here too
+    const span = (e.target as Element).closest('[data-span]');
+    if (span && !hit.tok?.evId && !s.caret) return cmd.selectSpan(span.getAttribute('data-span')!);
     // a chord name or numeral: mark its bar, so Delete removes it
     const label = (e.target as Element).closest('[data-harmony]');
     if (label && !hit.tok?.evId && !s.caret) {

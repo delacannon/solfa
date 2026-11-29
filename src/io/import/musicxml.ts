@@ -1,6 +1,6 @@
 import { STEP_NAMES, diatonic, fromDiatonic, midiOf } from '../../model/pitch';
 import { TPQ, type Artic, type Pitch } from '../../model/types';
-import { barStarts, bump, type RawNote, type RawPart, type RawScore, type RawTuplet } from './build';
+import { barStarts, bump, type RawNote, type RawPart, type RawScore, type RawSpan, type RawTuplet } from './build';
 import { clefOf, dig, kid, kids, num, parseXml, spell, str } from './xml';
 
 const ARTICS: Record<string, Artic> = { staccato: 'staccato', staccatissimo: 'staccato', accent: 'accent', tenuto: 'tenuto', 'strong-accent': 'marcato' };
@@ -67,25 +67,64 @@ export function parseMusicXml(src: string): RawScore {
   const len0 = m0 ? (measureLength(m0) * TPQ) / (num(dig(m0, 'attributes'), 'divisions') ?? 1) : 0;
   if (len0 > 0 && len0 < full0 - 1) score.pickup = len0;
   score.repeats = [];
+  score.endings = [];
+  score.marks = [];
+  const openEnding = new Map<string, { from: number; pass: number }>();
   kids(partEls[0], 'measure').forEach((m, bar) => {
     for (const bl of kids(m, 'barline')) {
       const dir = kid(bl, 'repeat')?.getAttribute('direction');
       if (dir === 'forward') score.repeats!.push({ bar, start: true });
       if (dir === 'backward') score.repeats!.push({ bar, end: true });
+      for (const en of kids(bl, 'ending')) {
+        const number = (en.getAttribute('number') ?? '1').split(/[,\s]+/)[0];
+        const type = en.getAttribute('type');
+        if (type === 'start') openEnding.set(number, { from: bar, pass: Math.max(1, parseInt(number) || 1) });
+        else {
+          const open = openEnding.get(number);
+          if (open) score.endings!.push({ ...open, to: bar + 1 });
+          openEnding.delete(number);
+        }
+      }
+    }
+    for (const d of kids(m, 'direction')) {
+      for (const t of kids(d, 'direction-type')) {
+        const r = str(t, 'rehearsal');
+        if (r && !score.marks!.some((x) => x.bar === bar)) score.marks!.push({ bar, label: r });
+        if (kid(t, 'segno')) (score.jumps ??= []).push({ bar, kind: 'segno' });
+        if (kid(t, 'coda')) (score.jumps ??= []).push({ bar, kind: 'coda' });
+      }
+      const snd = kid(d, 'sound');
+      if (snd) {
+        const words = kids(d, 'direction-type').map((t) => str(t, 'words')).join(' ').toLowerCase();
+        const toCoda = /coda/.test(words);
+        if (snd.getAttribute('fine')) (score.jumps ??= []).push({ bar, kind: 'fine' });
+        else if (snd.getAttribute('tocoda')) (score.jumps ??= []).push({ bar, kind: 'toCoda' });
+        else if (snd.getAttribute('dacapo')) (score.jumps ??= []).push({ bar, kind: toCoda ? 'dcCoda' : 'dcFine' });
+        else if (snd.getAttribute('dalsegno')) (score.jumps ??= []).push({ bar, kind: toCoda ? 'dsCoda' : 'dsFine' });
+      }
     }
   });
+  // signs noted by <sound> on the same direction as the sign itself stay single
+  if (score.jumps) score.jumps = score.jumps.filter((j, i, a) => a.findIndex((q) => q.bar === j.bar && q.kind === j.kind) === i);
+  // an ending never closed runs to its own bar
+  for (const [, open] of openEnding) score.endings!.push({ ...open, to: open.from + 1 });
   const grid = barStarts(score.meters, score.bars, score.pickup);
 
   partEls.forEach((partEl, pi) => {
     const sp = names.get(partEl.getAttribute('id') ?? '');
-    const part: RawPart = { name: clean(str(sp, 'part-name')), abbr: clean(str(sp, 'part-abbreviation')), clefs: [], notes: [], dynamics: [], slurs: [], tuplets: [], clefChanges: [] };
+    const part: RawPart = { name: clean(str(sp, 'part-name')), abbr: clean(str(sp, 'part-abbreviation')), clefs: [], notes: [], dynamics: [], slurs: [], tuplets: [], clefChanges: [], spans: [], noteSpans: [] };
+    /** lines still open, by kind, staff and number */
+    const openSpans = new Map<string, RawSpan>();
+    const openGliss = new Map<string, RawNote>();
+    const openTrill = new Map<string, RawNote>();
     const measures = kids(partEl, 'measure');
     let div = 1;
     let transpose: Transpose | null = null;
     let flats = false;
     let staves = 1;
     const open = new Map<string, RawNote>();
-    const openTuplet = new Map<string, RawTuplet>();
+    /** open tuplet brackets per voice lane, by their `number` */
+    const openTuplet = new Map<string, Map<string, RawTuplet>>();
     const graces = new Map<string, Pitch[][]>();
     let last: RawNote | undefined;
 
@@ -130,6 +169,41 @@ export function parseMusicXml(src: string): RawScore {
           case 'direction': {
             const types = kids(el, 'direction-type');
             const staff = (num(el, 'staff') ?? 1) - 1;
+            const at = base + cur + ((num(el, 'offset') ?? 0) * TPQ) / div;
+            const words0 = types.map((t) => str(t, 'words')).filter(Boolean).join(' ');
+            const line = (kind: RawSpan['kind'], key: string, type: string | null, props: Partial<RawSpan>) => {
+              const id = `${kind}:${staff}:${key}`;
+              const was = openSpans.get(id);
+              if (was && (type === 'stop' || type === 'change')) {
+                was.to = at;
+                if (was.to > was.from) part.spans!.push(was);
+                openSpans.delete(id);
+              }
+              if (type !== 'stop' && type !== 'continue') openSpans.set(id, { staff, kind, from: at, to: at, ...props });
+            };
+            for (const t of types) {
+              for (const w of kids(t, 'wedge')) {
+                const type = w.getAttribute('type');
+                const props: Partial<RawSpan> = { cresc: type === 'crescendo', ...(w.getAttribute('niente') === 'yes' ? { niente: true } : {}) };
+                line('hairpin', w.getAttribute('number') ?? '1', type === 'stop' ? 'stop' : 'start', props);
+              }
+              for (const o of kids(t, 'octave-shift')) {
+                const type = o.getAttribute('type');
+                const size = Number(o.getAttribute('size') ?? 8) >= 15 ? 2 : 1;
+                line('ottava', o.getAttribute('number') ?? '1', type === 'stop' ? 'stop' : type === 'continue' ? 'continue' : 'start', { octaves: type === 'up' ? -size : size });
+              }
+              for (const pd of kids(t, 'pedal')) {
+                const type = pd.getAttribute('type');
+                if (type === 'start' || type === 'stop' || type === 'change') line('pedal', '1', type, {});
+              }
+              for (const br of kids(t, 'bracket')) {
+                const type = br.getAttribute('type');
+                line('line', br.getAttribute('number') ?? '1', type === 'stop' ? 'stop' : type === 'continue' ? 'continue' : 'start', {
+                  ...(words0 ? { text: words0 } : {}),
+                  ...(br.getAttribute('line-type') === 'dashed' ? { dashed: true } : {}),
+                });
+              }
+            }
             for (const t of types)
               for (const d of kid(t, 'dynamics')?.children ?? [])
                 if (DYNAMIC.test(d.tagName)) part.dynamics.push({ staff, pos: base + cur, text: d.tagName });
@@ -172,14 +246,26 @@ export function parseMusicXml(src: string): RawScore {
               const tm = kid(el, 'time-modification');
               if (!tm) openTuplet.delete(lane);
               else {
-                let reg = openTuplet.get(lane);
-                if (!reg) {
-                  reg = { staff, voice, pos: base + onset, span: 0, actual: num(tm, 'actual-notes') ?? 3, normal: num(tm, 'normal-notes') ?? 2 };
-                  openTuplet.set(lane, reg);
+                const open = openTuplet.get(lane) ?? new Map<string, RawTuplet>();
+                openTuplet.set(lane, open);
+                const marks = nota.flatMap((n) => kids(n, 'tuplet'));
+                const totalA = num(tm, 'actual-notes') ?? 3;
+                const totalN = num(tm, 'normal-notes') ?? 2;
+                const begin = (key: string, t?: Element) => {
+                  // a level's own numbers, or what the note's total ratio leaves after the open levels
+                  const outerA = [...open.values()].reduce((a, r) => a * r.actual, 1);
+                  const outerN = [...open.values()].reduce((a, r) => a * r.normal, 1);
+                  const own = (side: string) => (t ? num(kid(t, side) ?? t, 'tuplet-number') : undefined);
+                  const reg: RawTuplet = { staff, voice, pos: base + onset, span: 0, actual: own('tuplet-actual') ?? Math.round(totalA / outerA), normal: own('tuplet-normal') ?? Math.round(totalN / outerN) };
+                  open.set(key, reg);
                   part.tuplets!.push(reg);
-                }
-                reg.span = base + onset + dur - reg.pos;
-                if (nota.some((n) => kids(n, 'tuplet').some((t) => t.getAttribute('type') === 'stop'))) openTuplet.delete(lane);
+                };
+                for (const t of marks.filter((t) => t.getAttribute('type') === 'start').sort((a, b) => +(a.getAttribute('number') ?? 1) - +(b.getAttribute('number') ?? 1)))
+                  begin(t.getAttribute('number') ?? '1', t);
+                // files that leave the brackets out: one level from the time modification
+                if (!open.size) begin('1');
+                for (const reg of open.values()) reg.span = base + onset + dur - reg.pos;
+                for (const t of marks.filter((t) => t.getAttribute('type') === 'stop')) open.delete(t.getAttribute('number') ?? '1');
               }
             }
             if (kid(el, 'cue') || el.getAttribute('print-object') === 'no') break;
@@ -205,6 +291,29 @@ export function parseMusicXml(src: string): RawScore {
             for (const n of nota) {
               for (const a of kid(n, 'articulations')?.children ?? []) if (ARTICS[a.tagName]) artics.push(ARTICS[a.tagName]);
               if (kid(n, 'fermata')) artics.push('fermata');
+              for (const gl of [...kids(n, 'glissando'), ...kids(n, 'slide')]) {
+                const id = gl.getAttribute('number') ?? '1';
+                const from = openGliss.get(id);
+                if (gl.getAttribute('type') === 'start') openGliss.set(id, note);
+                else if (from) {
+                  part.noteSpans!.push({ kind: 'gliss', from, to: note });
+                  openGliss.delete(id);
+                }
+              }
+              for (const orn of kids(n, 'ornaments')) {
+                const waves = kids(orn, 'wavy-line');
+                const id = waves[0]?.getAttribute('number') ?? '1';
+                const begins = waves.some((w) => w.getAttribute('type') === 'start');
+                const stop = waves.find((w) => w.getAttribute('type') === 'stop');
+                if (kid(orn, 'trill-mark') && !begins && !stop) part.noteSpans!.push({ kind: 'trill', from: note, to: note });
+                if (begins) openTrill.set(id, note);
+                if (stop) {
+                  const sid = stop.getAttribute('number') ?? '1';
+                  const from = openTrill.get(sid);
+                  if (from) part.noteSpans!.push({ kind: 'trill', from, to: note });
+                  openTrill.delete(sid);
+                }
+              }
               for (const s of kids(n, 'slur')) {
                 const id = s.getAttribute('number') ?? '1';
                 const from = open.get(id);

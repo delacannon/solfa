@@ -10,7 +10,7 @@
   "bugs": {
     "url": "https://github.com/delacannon/solfa/issues"
   },
-  "author": "Àlvar Amat",
+  "author": "\u00c0lvar Amat",
   "keywords": [
     "music-notation",
     "score-editor",
@@ -19,7 +19,7 @@
     "midi",
     "musescore",
     "engraving",
-    "vexflow",
+    "smufl",
     "react"
   ],
   "private": true,
@@ -40,7 +40,6 @@
     "lucide-react": "^1.82.0",
     "react": "^19.3.1",
     "react-dom": "^19.3.1",
-    "vexflow": "^5.11.0",
     "zustand": "^5.1.0"
   },
   "devDependencies": {

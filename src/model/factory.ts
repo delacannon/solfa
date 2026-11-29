@@ -3,6 +3,7 @@ import { itemLabel, parseProgression, voice } from './harmony';
 import { instrument } from './instruments';
 import {
   TPQ,
+  WHOLE,
   staffKey,
   type Flow,
   type Layout,
@@ -11,8 +12,10 @@ import {
   type Pitch,
   type Player,
   type Project,
+  type Spanner,
   type Track,
 } from './types';
+import { overNotes } from './spanners';
 
 let counter = 0;
 export const uid = (prefix: string) =>
@@ -31,7 +34,9 @@ export const defaultOpts = (part = false): LayoutOptions => ({
   ...(part ? { transposed: true } : {}),
 });
 
-export const emptyTrack = (): Track => ({ events: [], dynamics: [], slurs: [] });
+export const emptyTrack = (): Track => ({ events: [], dynamics: [], spanners: [] });
+
+const slur = (evs: NoteEvent[], a: number, b: number): Spanner => ({ id: uid('s'), kind: 'slur', ...overNotes(evs[a], evs[b]) });
 
 export function newPlayer(instrumentId: string, existing: Player[]): Player {
   const ins = instrument(instrumentId);
@@ -82,7 +87,7 @@ export function blankProject(): Project {
   const players = [newPlayer('piano', [])];
   return {
     format: 'solfa',
-    version: 1,
+    version: 3,
     title: 'Untitled',
     subtitle: '',
     composer: '',
@@ -136,12 +141,9 @@ export function demoProject(): Project {
   fl.events[0].lyric = undefined;
   fl.dynamics = [
     { id: uid('d'), pos: 0, text: 'mp' },
-    { id: uid('d'), pos: 4 * 384, text: 'mf' },
+    { id: uid('d'), pos: 4 * WHOLE, text: 'mf' },
   ];
-  fl.slurs = [
-    { id: uid('s'), from: fl.events[6].id, to: fl.events[11].id },
-    { id: uid('s'), from: fl.events[20].id, to: fl.events[25].id },
-  ];
+  fl.spanners = [slur(fl.events, 6, 11), slur(fl.events, 20, 25)];
   fl.events[fl.events.length - 1].artics = ['fermata'];
 
   const rh = flow.tracks[staffKey(piano.id, 0)];
@@ -156,7 +158,7 @@ export function demoProject(): Project {
 
   return {
     format: 'solfa',
-    version: 1,
+    version: 3,
     title: 'Morning Sketch',
     subtitle: 'for flute and piano',
     composer: 'Solfa demo',
@@ -181,13 +183,10 @@ export function quietPianoProject(): Project {
     r:q E5:q A4:h | r:q D5:q B4:h | r:8 E5:8 F5:q E5:h | C5:h. r:q |
     r:q E5:q A5:h | G5:q. E5:8 D5:h | r:q C5:q F5:q E5:q | E5:w`);
   rh.dynamics = [
-    { id: uid('d'), pos: 96, text: 'pp' },
-    { id: uid('d'), pos: 4 * 384 + 96, text: 'mp' },
+    { id: uid('d'), pos: TPQ, text: 'pp' },
+    { id: uid('d'), pos: 4 * WHOLE + TPQ, text: 'mp' },
   ];
-  rh.slurs = [
-    { id: uid('s'), from: rh.events[4].id, to: rh.events[7].id },
-    { id: uid('s'), from: rh.events[10].id, to: rh.events[12].id },
-  ];
+  rh.spanners = [slur(rh.events, 4, 7), slur(rh.events, 10, 12)];
   rh.events[rh.events.length - 1].artics = ['fermata'];
 
   const lh = flow.tracks[staffKey(piano.id, 1)];
@@ -198,7 +197,7 @@ export function quietPianoProject(): Project {
 
   return {
     format: 'solfa',
-    version: 1,
+    version: 3,
     title: 'Untitled Nocturne',
     subtitle: 'for piano',
     composer: '',
@@ -266,20 +265,20 @@ export function twoPagePianoProject(): Project {
     r:q Bb4:q D5:h | r:q C5:q F5:q E5:q | E5:h C5:h | D5:w |
     r:q A4:q D5:h | r:h E5:h | r:q A4:q D5:h | r:h F5:h |
     r:q A4:q D5:h | r:h E5:h | D5+F5+A5:w | D4+A4+D5:w`);
-  const bar = (n: number, off = 0) => (n - 1) * 384 + off;
+  const bar = (n: number, off = 0) => (n - 1) * WHOLE + off;
   rh.dynamics = [
-    { id: uid('d'), pos: bar(1, 96), text: 'pp' },
-    { id: uid('d'), pos: bar(9, 96), text: 'mp' },
+    { id: uid('d'), pos: bar(1, TPQ), text: 'pp' },
+    { id: uid('d'), pos: bar(9, TPQ), text: 'mp' },
     { id: uid('d'), pos: bar(17), text: 'mf' },
-    { id: uid('d'), pos: bar(25, 96), text: 'p' },
-    { id: uid('d'), pos: bar(33, 96), text: 'pp' },
+    { id: uid('d'), pos: bar(25, TPQ), text: 'p' },
+    { id: uid('d'), pos: bar(33, TPQ), text: 'pp' },
   ];
   rh.events[rh.events.length - 1].artics = ['fermata'];
   lh.events[lh.events.length - 1].artics = ['fermata'];
 
   return {
     format: 'solfa',
-    version: 1,
+    version: 3,
     title: 'Still Water, Slow Light',
     subtitle: 'for piano',
     composer: '',
@@ -299,7 +298,7 @@ export function twoPagePianoProject(): Project {
 export function harmonyExampleProject(): Project {
   const piano = newPlayer('piano', []);
   const players = [piano];
-  const PICKUP = 144;
+  const PICKUP = TPQ * 1.5;
   const flow = newFlow('', players, 9);
   flow.tempos = [{ bar: 0, bpm: 80 }];
   flow.pickup = PICKUP;
@@ -322,7 +321,7 @@ export function harmonyExampleProject(): Project {
     E5:8 D5:16 C5:16~16 E5:8 D5:16~8. r:16 G4:t8 C5:t8 G5:t8`);
   // the last beat is the pickup again, as a triplet, so the repeat lands on the downbeat
   const lead = rh.events[rh.events.length - 3];
-  rh.tuplets = [{ id: uid('t'), pos: lead.pos, span: 96, voice: 0, actual: 3, normal: 2 }];
+  rh.tuplets = [{ id: uid('t'), pos: lead.pos, span: TPQ, voice: 0, actual: 3, normal: 2 }];
 
   const lh = flow.tracks[staffKey(piano.id, 1)];
   lh.events = seq(`
@@ -345,11 +344,11 @@ export function harmonyExampleProject(): Project {
     [8, 0, 'Gsus4', 'V'],
     [8, 1, 'G', ''],
   ];
-  flow.harmony = plan.map(([bar, half, name, roman]) => ({ id: uid('h'), pos: PICKUP + (bar - 1) * 384 + half * 192, name, roman }));
+  flow.harmony = plan.map(([bar, half, name, roman]) => ({ id: uid('h'), pos: PICKUP + (bar - 1) * WHOLE + half * (WHOLE / 2), name, roman }));
 
   return {
     format: 'solfa',
-    version: 1,
+    version: 3,
     title: 'Nichijou progression',
     subtitle: 'secondary ii–V chords — transcribed example',
     composer: '',
@@ -376,7 +375,7 @@ export function lullabyStudyProject(): Project {
   flow.tempos = [{ bar: 0, bpm: 85 }];
   flow.repeats = [{ bar: 0, start: true }, { bar: 7, end: true }];
   flow.breaks = [6, 12, 17];
-  const BAR = 288;
+  const BAR = TPQ * 3;
   const lh = flow.tracks[staffKey(piano.id, 1)];
   flow.tracks[staffKey(piano.id, 0)].dynamics = [{ id: uid('d'), pos: 0, text: 'mp' }];
   flow.harmony = [];
@@ -399,7 +398,7 @@ export function lullabyStudyProject(): Project {
 
   return {
     format: 'solfa',
-    version: 1,
+    version: 3,
     title: 'Lullaby changes',
     subtitle: 'chord study — add your melody in the right hand',
     composer: '',

@@ -1,3 +1,4 @@
+import { WHOLE } from '../model/types';
 import { useEffect, useMemo, useRef } from 'react';
 import { blip } from '../audio/player';
 import { instrument } from '../model/instruments';
@@ -30,7 +31,7 @@ export function Play() {
   const seek = (clientX: number, el: HTMLElement) => {
     const pos = Math.max(0, Math.min(total - 1, (clientX - el.getBoundingClientRect().left) / PX));
     const bar = bars.findLast((b) => b.start <= pos) ?? bars[0];
-    const beat = 384 / bar.meter.den;
+    const beat = WHOLE / bar.meter.den;
     if (playing) cmd.stop();
     useStore.setState({ playPos: bar.start + Math.floor((pos - bar.start) / beat) * beat, sel: [], spot: null, caret: null });
   };

@@ -20,5 +20,5 @@ Quick start: `Shift+N` starts note input · `3`–`8` pick a value · `A`–`G` 
 
 See [SPEC.md](SPEC.md) for scope, architecture and roadmap.
 
-MIT. Engraving glyphs by [VexFlow](https://github.com/vexflow/vexflow) (MIT) with Bravura and Academico (SIL OFL).
+MIT. Own engraving engine; music glyphs from the [Bravura](https://github.com/steinbergmedia/bravura) SMuFL font, score text in Academico (both SIL OFL, vendored in `src/assets/fonts`).
 Samples (`public/samples`, CC BY 3.0): piano — Salamander Grand Piano by Alexander Holm; all other instruments — [tonejs-instruments](https://github.com/nbrosowsky/tonejs-instruments) by Nicholaus P. Brosowsky (sources listed in that repository).

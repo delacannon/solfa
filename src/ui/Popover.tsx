@@ -1,7 +1,8 @@
 import { useEffect, useRef, useState } from 'react';
 import { DYNAMICS } from '../model/dynamics';
 import { parseKey } from '../model/pitch';
-import { cmd, type PopKind } from '../store';
+import { parseSpan, spanLabel } from '../model/spanners';
+import { activeFlow, cmd, type PopKind } from '../store';
 
 interface Spec {
   title: string;
@@ -16,15 +17,41 @@ interface Spec {
   stay?: boolean;
 }
 
+/** The usual other number of a tuplet: a duplet takes three, everything else the power of two below it. */
+const defaultNormal = (actual: number) => (actual === 2 || actual === 4 ? 3 : 2 ** Math.floor(Math.log2(actual - 1)));
+
+const DYN = /^(p{1,3}|f{1,3}|mp|mf|sf|sfz|fp|fz)$/;
+/** `<`, `>` with optional dynamics at either end: `p<f`, `mf>pp`. */
+const HAIRPIN = /^(p{1,3}|f{1,3}|mp|mf|sfz?|fp)?([<>])(p{1,3}|f{1,3}|mp|mf|sfz?|fp)?$/;
+
+/** The next unused rehearsal letter of the active flow: A, B … Z, AA … */
+function nextMark(): string {
+  const used = new Set((activeFlow().marks ?? []).map((m) => m.label));
+  for (let n = 0; ; n++) {
+    const label = (n >= 26 ? String.fromCharCode(65 + Math.floor(n / 26) - 1) : '') + String.fromCharCode(65 + (n % 26));
+    if (!used.has(label)) return label;
+  }
+}
+
 const SPECS: Record<PopKind, Spec> = {
   dynamics: {
     title: 'Dynamic',
     icon: '',
     placeholder: 'mf',
-    hint: 'pp · p · mp · mf · f · ff · sfz · fp',
-    chips: ['pp', 'p', 'mp', 'mf', 'f', 'ff'],
-    apply: (t) => /^(p{1,3}|f{1,3}|mp|mf|sf|sfz|fp|fz)$/.test(t) && (cmd.addDynamic(t), true),
-    describe: (t) => (DYNAMICS[t] ? `${DYNAMICS[t].name} — ${DYNAMICS[t].meaning}` : null),
+    hint: 'pp · p · mf · f · sfz — hairpins: < · > · p<f · mf>pp',
+    chips: ['pp', 'p', 'mp', 'mf', 'f', 'ff', '<', '>'],
+    apply: (t) => {
+      if (DYN.test(t)) return cmd.addDynamic(t), true;
+      const h = HAIRPIN.exec(t.replace(/\s+/g, ''));
+      return !!h && cmd.addHairpin(h[2] === '<', h[1] || undefined, h[3] || undefined);
+    },
+    describe: (t) => {
+      if (DYNAMICS[t]) return `${DYNAMICS[t].name} — ${DYNAMICS[t].meaning}`;
+      const h = HAIRPIN.exec(t.replace(/\s+/g, ''));
+      if (!h) return null;
+      const way = h[2] === '<' ? 'Crescendo — gradually louder' : 'Diminuendo — gradually softer';
+      return `${way}${h[1] ? ` from ${h[1]}` : ''}${h[3] ? ` to ${h[3]}` : ''}, over the selected notes`;
+    },
   },
   meter: {
     title: 'Time signature',
@@ -78,6 +105,48 @@ const SPECS: Record<PopKind, Spec> = {
       return true;
     },
   },
+  lines: {
+    title: 'Lines',
+    icon: '\ue566',
+    placeholder: '8va',
+    hint: '8va · 8vb · 15ma · ped · tr · gliss · < · > · line text · --dashed',
+    chips: ['8va', '8vb', '15ma', 'ped', 'tr', 'gliss', '<', '>'],
+    apply: (t) => {
+      const sp = parseSpan(t);
+      return !!sp && cmd.addSpanner(sp);
+    },
+    describe: (t) => {
+      const sp = parseSpan(t);
+      return sp ? `${spanLabel({ ...sp, id: '', from: 0, to: 0 })} over the selected notes` : null;
+    },
+  },
+  tuplet: {
+    title: 'Tuplet',
+    icon: '\ue883',
+    placeholder: '3',
+    hint: 'n or n:m — 3 · 5:4 · 7:4 · 6:4 · nests inside another tuplet',
+    chips: ['3', '5', '6', '7', '2:3', '9:8'],
+    apply: (t) => {
+      const m = /^(\d{1,2})(?:\s*:\s*(\d{1,2}))?$/.exec(t);
+      if (!m) return false;
+      const actual = +m[1];
+      return cmd.tuplet(actual, m[2] ? +m[2] : defaultNormal(actual));
+    },
+    describe: (t) => {
+      const m = /^(\d{1,2})(?:\s*:\s*(\d{1,2}))?$/.exec(t);
+      if (!m) return null;
+      const n = m[2] ? +m[2] : defaultNormal(+m[1]);
+      return `${m[1]} notes in the time of ${n} of the armed value`;
+    },
+  },
+  rehearsal: {
+    title: 'Rehearsal mark',
+    icon: 'A',
+    placeholder: nextMark(),
+    hint: 'a letter or number at this bar · empty removes it',
+    chips: [],
+    apply: (t) => (cmd.setMark(t.trim()), true),
+  },
   lyrics: {
     title: 'Lyric',
     icon: '',
@@ -90,7 +159,7 @@ const SPECS: Record<PopKind, Spec> = {
 };
 
 export function Popover({ kind, left, top }: { kind: PopKind; left: number; top: number }) {
-  const spec = SPECS[kind];
+  const spec = kind === 'rehearsal' ? { ...SPECS.rehearsal, placeholder: nextMark(), chips: [nextMark()] } : SPECS[kind];
   const [text, setText] = useState('');
   const [bad, setBad] = useState(false);
   const [hover, setHover] = useState<string | null>(null);

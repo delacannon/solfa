@@ -30,7 +30,7 @@ Status legend: **[x]** implemented in v0.1 · **[~]** partial · **[ ]** roadmap
 | Instrument | Name, abbreviation, family, staves + clefs, playback sound. |
 | Flow | Independent span of music (movement, song, cue). Own bars, meters, keys, tempos, tracks. |
 | Track | Music of one staff in one flow: note events, dynamics, slurs. |
-| Note event | `id, pos, dur` in ticks (96/quarter), `pitches[]` (step/alter/octave), articulations, lyric. |
+| Note event | `id, pos, dur` in ticks (110880/quarter — exact for 128ths and 3/5/7/11-tuplets), `pitches[]` (step/alter/octave), articulations, lyric. |
 | Layout | Named view: set of players + engraving options (page, staff size, spacing, casting-off). |
 
 Derived (never persisted): bar map, notated tokens (split + tied durations, rests), beams, accidentals,
@@ -62,8 +62,13 @@ system/page casting-off, playback schedule.
 - [x] Slurs `S` over a selected range.
 - [x] Undo/redo (unlimited, structural sharing).
 - [~] Multiple staves per instrument (grand staff) — yes; multiple voices per staff — roadmap.
-- [ ] Tuplets, grace notes, hairpins as spanning items, chord symbols, figured bass, playing techniques,
-      repeats/endings, cues, ornaments, insert mode, lock-duration re-pitching, MIDI step/real-time input.
+- [x] Hairpins, octave lines (8va/8vb/15ma/15mb), pedal lines, trills, glissandos, text lines as
+      position-based spanners (`Shift+O` popover; `<`/`>`/`p<f` in the dynamics popover); drawn with
+      system-break continuation, played (ramps, sustain, trills), MusicXML both ways.
+- [x] Item properties: per-item overrides (stem, beam, tie/curve side, offsets, hidden), global or
+      per layout; Properties panel, `F` flips, arrows nudge in Engrave mode.
+- [ ] Chord symbols as items, figured bass, playing techniques, cues, ornaments beyond trills,
+      lock-duration re-pitching, percussion kits (multi-instrument 5-line staves), ossia, divisi.
 - [x] Page view: single column or two-page spreads (status bar toggle / palette), zoom auto-fits.
 - [ ] Galley (continuous) view.
 
@@ -92,7 +97,7 @@ system/page casting-off, playback schedule.
 - [x] MIDI keyboard (Web MIDI): step input at the caret (keys held together = chord), live recording with metronome and one-bar count-in (`Shift+R`), hands split at middle C on grand staves.
 - [x] Mouse entry: in note input a click on the staff writes the note under a ghost notehead; right-click menu on notes / bars (add note by value, accidentals, articulations, notations, play / record / write from here, copy / paste / delete).
 - [x] Voices: up to four per staff (`V` cycles; with a selection moves it). Stems split up / down, rests shift, extra voices show only in bars where they have music.
-- [x] Triplets (`;` at the caret: three of the armed value in the time of two, any value, nested values inside). Other ratios (5, 7 …) not yet — the tick grid cannot hold them.
+- [x] Tuplets (`;` at the caret opens a popover: `3`, `5:4`, `7:4`, `2:3` … any ratio the grid holds, nested two levels deep). The tick grid (TPQ 110880 = 2⁵·3²·5·7·11) holds every ratio built from 3, 5, 7 and 11 exactly.
 - [x] Grace notes (`/` in note input: pitches lean on the note at the caret or the next one entered); played just before the beat.
 - [x] Import / export keep voices, triplets and grace notes (MusicXML both ways, MuseScore in).
 - [x] Transposing instruments: clarinet, bass clarinet, horn, trumpet, saxes written at transposed pitch with their own key signature when the layout is set to *Transposed pitch* (parts by default; score at concert pitch). Octave instruments (piccolo, contrabass, guitar, glockenspiel, xylophone) always written at their octave. Typing and mouse entry follow what is written.
@@ -104,7 +109,17 @@ system/page casting-off, playback schedule.
 - [x] Delete / Backspace with bars marked (Shift + click range, or one clicked bar) empties them.
 - [x] Note input state shown as a pill over the score and an outline; Esc always leaves it.
 - [x] Pickup bar (anacrusis): a short first bar, set per flow in Setup (*Pickup*, in quarter notes); not counted in bar numbers; beamed as the tail of a full bar. MusicXML both ways (`implicit`), MuseScore in.
-- [x] Repeat barlines: start / end per bar (right-click a bar, or palette); drawn, played twice, MusicXML both ways, MuseScore in. No endings (1st / 2nd time) yet.
+- [x] Repeat barlines: start / end per bar (right-click a bar, or palette); drawn, played twice, MusicXML both ways, MuseScore in.
+- [x] 1st / 2nd endings (voltas) over marked bars (palette); drawn as brackets, playback skips the first ending on the repeat, MusicXML both ways, MuseScore (Volta) in.
+- [x] Rehearsal marks (`Shift+A`, next free letter suggested); boxed above the system, MusicXML both ways, MuseScore in.
+- [x] Multi-bar rests in parts: runs of silent bars collapse to one bar with the H-bar and count (automatic, score layouts keep every bar).
+- [x] Segno / Coda / Fine / To Coda signs and D.C. / D.S. al Fine / al Coda instructions (palette, per bar); drawn above the top staff, playback follows the jump, MusicXML both ways.
+- [x] Insert mode (`I` in note input): new notes and rests push the voice's later music right instead of overwriting.
+- [x] Cross-staff beaming (`N` / `M` on a selection): notes of a grand-staff instrument drawn on the neighbouring staff, beamed with their own voice; mixed groups take a flat beam between the staves.
+- [x] Note-spacing handles (Engrave: `Alt ←/→` on the clicked bar, layout-local).
+- [x] Running header / footer with tokens and free text frames per layout (Engrave inspector).
+- [x] Condensing: a layout option joins pairs of identical single-staff instruments onto one staff ("Flute 1.2", upper / lower voice), engraved from the parts.
+- [x] Unpitched percussion: snare, bass drum, crash, triangle, woodblock on a percussion-clef staff, written on the middle line; drum-channel MIDI export, thunk synth playback.
 - [ ] PNG/SVG per page, batch part export, booklet/spreads.
 
 ## 4. Engraving engine
@@ -116,7 +131,7 @@ Pipeline: `project → bar map → notate (tokens per bar per staff) → horizon
   split at dotted-beat groups; syncopations only when they are an exact single value; rests align to their own
   size; empty bar = centred bar rest.
 - Spacing: per-bar rhythmic columns, width ∝ duration^0.55, padding for clef/key/meter; systems justified.
-- Glyph rendering by VexFlow 5 (MIT) with the Bravura SMuFL font (OFL). Text in Academico (OFL).
+- Own renderer: SMuFL glyphs from the vendored Bravura font (OFL) straight to SVG. Text in Academico (OFL).
 - Geometry map gives every notated token and bar a box in page units; UI overlays never touch engraving.
 
 ## 5. UX specification
@@ -147,7 +162,7 @@ src/
   ui/         shell, score view, mode panels, popover, palette, keyboard map
 ```
 
-- Stack: TypeScript (strict), React 19, Vite, zustand + immer, VexFlow 5, pnpm. No backend.
+- Stack: TypeScript (strict), React 19, Vite, zustand + immer, pnpm. No backend, no engraving library.
 - Commands are plain functions on the store → shared by keys, panels and palette.
 - Persistence: zustand `persist` middleware → `localStorage` key `solfa.state.v1` (debounced; project, last 40 undo / redo steps, layout, flow, mode, zoom, spread). Falls back to less history when storage is full. Project file stays versioned JSON (`format: "solfa", version: 1`).
 - Tests: Vitest on the pure layers (notation splitting, pitch, bar map).
@@ -156,6 +171,12 @@ src/
 
 1. Voices per staff, tuplets, grace notes, hairpins, chord symbols.
 2. Triplet detection in recording, irregular tuplets; galley view; transposed layouts.
-3. Own engraving renderer (replace VexFlow drawing; keep geometry contract) → frames, master pages, collision avoidance.
+3. Own engraving renderer — **the only engine** (SMuFL glyphs straight to SVG: staves, clefs, keys
+   with cancellation, meters, chords, accidentals + courtesy, ledger lines, beams with conventional
+   wide groups and secondaries, nested tuplet brackets, ties, graces, articulations, lyrics under the
+   ink, braces, repeats, spanners, multi-voice; vertical spacing follows the ink; skylines place
+   lyrics, dynamics and lines clear of the music; accidental widths measured from the font feed
+   casting-off; cross-staff beaming with `N`/`M`). VexFlow removed; Bravura/Academico vendored.
+   Next: frames and master pages, note-spacing handles, condensing.
 4. Sampled playback (SFZ), editable piano roll, WebMIDI in/out.
 5. Collaboration (CRDT over the event model), PWA/offline install.

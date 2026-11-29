@@ -2,6 +2,7 @@ import { newFlow, newPlayer, partLayout, scoreLayout, uid } from '../../model/fa
 import { INSTRUMENTS, instrument } from '../../model/instruments';
 import { midiOf } from '../../model/pitch';
 import { barAt, barLen, barMap } from '../../model/time';
+import { overNotes, pruneSpanners } from '../../model/spanners';
 import {
   GRID,
   VOICES,
@@ -13,7 +14,9 @@ import {
   type NoteEvent,
   type Pitch,
   type Player,
+  type JumpKind,
   type Project,
+  type SpanKind,
   type TempoChange,
   type Track,
   type Tuplet,
@@ -34,7 +37,7 @@ export interface RawNote {
   graces?: Pitch[][];
 }
 
-/** A tuplet bracket as the file states it; the builder keeps the ones the grid can hold (3:2 family). */
+/** A tuplet bracket as the file states it; the builder keeps the ones the grid can hold, nested two deep. */
 export interface RawTuplet {
   staff: number;
   voice: string;
@@ -44,6 +47,19 @@ export interface RawTuplet {
   normal: number;
 }
 
+/** A position-based line as the file states it (ticks from the start of the flow). */
+export interface RawSpan {
+  staff: number;
+  kind: 'hairpin' | 'ottava' | 'pedal' | 'line' | 'trill';
+  from: number;
+  to: number;
+  cresc?: boolean;
+  niente?: boolean;
+  octaves?: number;
+  text?: string;
+  dashed?: boolean;
+}
+
 export interface RawPart {
   name: string;
   abbr: string;
@@ -51,6 +67,10 @@ export interface RawPart {
   notes: RawNote[];
   dynamics: { staff: number; pos: number; text: string }[];
   slurs: [RawNote, RawNote][];
+  /** glissandos and trills, from note to note */
+  noteSpans?: { kind: 'gliss' | 'trill'; from: RawNote; to: RawNote }[];
+  /** hairpins, octave lines, pedal and plain lines, between positions */
+  spans?: RawSpan[];
   tuplets?: RawTuplet[];
   /** clef changes after the start, at barlines */
   clefChanges?: { staff: number; bar: number; clef: Clef }[];
@@ -68,6 +88,9 @@ export interface RawScore {
   /** length in ticks of a short first bar, 0 for none */
   pickup?: number;
   repeats?: { bar: number; start?: boolean; end?: boolean }[];
+  endings?: { from: number; to: number; pass: number }[];
+  marks?: { bar: number; label: string }[];
+  jumps?: { bar: number; kind: JumpKind }[];
   /** things the parser had to skip, keyed by label */
   skipped: Record<string, number>;
 }
@@ -140,14 +163,12 @@ function pickInstrument(part: RawPart): string {
   return clef === 'bass' || clef === 'tenor' ? 'cello' : clef === 'alto' ? 'viola' : 'violin';
 }
 
-const snap = (v: number) => Math.round(v / GRID) * GRID;
+/** Imported times are exact up to rounding of odd file divisions: land them on whole ticks. */
+const snap = (v: number) => Math.round(v);
 
 function addPitches(ev: NoteEvent, pitches: Pitch[]) {
   for (const p of pitches) if (!ev.pitches.some((q) => midiOf(q) === midiOf(p))) ev.pitches.push(p);
 }
-
-/** Real ticks of the finest value inside a triplet (a written 32nd). */
-const TUPLET_GRID = 8;
 
 /** One staff: each voice of the file becomes a voice of the staff, chords gathered, overlaps trimmed. */
 function flatten(
@@ -166,16 +187,23 @@ function flatten(
   const tuplets: Tuplet[] = [];
 
   names.slice(0, VOICES).forEach((name, v) => {
-    // tuplets this model can hold: three-in-two at any level, inside one bar
+    // tuplets this model can hold: any ratio landing on whole ticks, nested two deep, inside one bar
     const regs: Tuplet[] = [];
-    for (const r of regions.filter((x) => x.voice === name).sort((a, b) => a.pos - b.pos)) {
+    for (const r of regions.filter((x) => x.voice === name).sort((a, b) => a.pos - b.pos || b.span - a.span)) {
       const pos = snap(r.pos);
-      const span = Math.round(r.span / TUPLET_GRID) * TUPLET_GRID;
-      const last = regs[regs.length - 1];
-      if (r.actual / r.normal !== 1.5 || span <= 0 || span % (3 * TUPLET_GRID) !== 0 || !fits(pos, span) || (last && pos < last.pos + last.span)) continue;
+      const span = snap(r.span);
+      const parents = regs.filter((o) => o.pos <= pos && pos + span <= o.pos + o.span && o.span > span);
+      const clash = regs.some((o) => o.pos < pos + span && pos < o.pos + o.span && !parents.includes(o));
+      const exact = Number.isInteger(span / r.actual) && Number.isInteger(span / r.normal) && Math.abs(span - r.span) < 2;
+      if (span <= 0 || r.actual === r.normal || !fits(pos, span) || clash) continue;
+      if (!exact || parents.length >= 2) {
+        bump(skipped, 'offgrid');
+        continue;
+      }
       regs.push({ id: uid('t'), pos, span, voice: v, actual: r.actual, normal: r.normal });
     }
-    const regionAt = (p: number) => regs.find((r) => p >= r.pos - 3 && p < r.pos + r.span - 3);
+    // the innermost region around a position
+    const regionAt = (p: number) => regs.filter((r) => p >= r.pos - 2 && p < r.pos + r.span - 2).sort((a, b) => a.span - b.span)[0];
 
     const lane: NoteEvent[] = [];
     let prevRaw: RawNote | undefined;
@@ -185,9 +213,8 @@ function flatten(
       let start: number;
       let end: number;
       if (reg) {
-        const q = (x: number) => reg.pos + Math.round((x - reg.pos) / TUPLET_GRID) * TUPLET_GRID;
-        start = Math.max(reg.pos, Math.min(q(n.pos), reg.pos + reg.span - TUPLET_GRID));
-        end = Math.min(reg.pos + reg.span, Math.max(start + TUPLET_GRID, q(n.pos + n.dur)));
+        start = Math.max(reg.pos, Math.min(snap(n.pos), reg.pos + reg.span - 1));
+        end = Math.min(reg.pos + reg.span, Math.max(start + 1, snap(n.pos + n.dur)));
       } else {
         start = snap(n.pos);
         end = Math.max(start + GRID, snap(n.pos + n.dur));
@@ -244,7 +271,7 @@ const sameChord = (a: RawNote, b: RawNote) =>
 const LABELS: Record<string, (n: number) => string> = {
   voices: (n) => `${n} voice${n > 1 ? 's' : ''} beyond four per staff left out`,
   dropped: (n) => `${n} overlapping note${n > 1 ? 's' : ''} dropped`,
-  offgrid: (n) => `${n} note${n > 1 ? 's' : ''} in irregular tuplets (5, 7 …) or shorter than a 32nd rounded`,
+  offgrid: (n) => `${n} tuplet${n > 1 ? 's' : ''} the grid cannot hold (13 and up, or nested three deep) or notes off the grid rounded`,
   unpitched: (n) => `${n} percussion note${n > 1 ? 's' : ''} skipped`,
   quantised: () => 'timing quantised to 16ths (MIDI has no notation)',
   staves: (n) => `${n} extra staff${n > 1 ? 's' : ''} skipped`,
@@ -272,6 +299,12 @@ export function buildProject(raw: RawScore): Imported {
   const reps = new Map<number, { bar: number; start?: boolean; end?: boolean }>();
   for (const r of raw.repeats ?? []) if (r.bar >= 0 && r.bar < flow.bars) reps.set(r.bar, { ...reps.get(r.bar), ...r });
   if (reps.size) flow.repeats = [...reps.values()].sort((a, b) => a.bar - b.bar);
+  const ends = (raw.endings ?? []).filter((e) => e.from >= 0 && e.from < e.to && e.to <= flow.bars && e.pass >= 1 && e.pass <= 9);
+  if (ends.length) flow.endings = ends.map((e) => ({ id: uid('v'), ...e })).sort((a, b) => a.from - b.from);
+  const marks = (raw.marks ?? []).filter((m) => m.bar >= 0 && m.bar < flow.bars && m.label);
+  if (marks.length) flow.marks = marks.map((m) => ({ id: uid('m'), ...m })).sort((a, b) => a.bar - b.bar);
+  const jumps = (raw.jumps ?? []).filter((j) => j.bar >= 0 && j.bar < flow.bars);
+  if (jumps.length) flow.jumps = jumps.map((j) => ({ id: uid('j'), ...j })).sort((a, b) => a.bar - b.bar);
   flow.keys = first(raw.keys, { bar: 0, fifths: 0 }).map((k) => ({ ...k, fifths: Math.max(-7, Math.min(7, k.fifths)) }));
   flow.tempos = first(raw.tempos, { bar: 0, bpm: 96 }).map((t) => ({ ...t, bpm: Math.max(20, Math.min(300, Math.round(t.bpm))) }));
 
@@ -308,17 +341,30 @@ export function buildProject(raw: RawScore): Imported {
         seen.add(pos);
         track.dynamics.push({ id: uid('d'), pos, text: d.text });
       }
-      for (const [a, b] of part.slurs) {
+      const noteSpan = (kind: SpanKind, a: RawNote, b: RawNote, needTwo: boolean) => {
         const from = made.get(a);
         const to = made.get(b);
-        if (a.staff === si && b.staff === si && from && to && from !== to) track.slurs.push({ id: uid('s'), from: from.id, to: to.id });
+        if (a.staff !== si || b.staff !== si || !from || !to || (needTwo && from === to)) return;
+        const [x, y] = from.pos <= to.pos ? [from, to] : [to, from];
+        track.spanners.push({ id: uid('s'), kind, ...overNotes(x, y), ...(x.voice ? { voice: x.voice } : {}) });
+      };
+      for (const [a, b] of part.slurs) noteSpan('slur', a, b, true);
+      for (const n of part.noteSpans ?? []) noteSpan(n.kind, n.from, n.to, n.kind === 'gliss');
+      for (const r of part.spans ?? []) {
+        if (r.staff !== si) continue;
+        const { staff: _, ...rest } = r;
+        const from = Math.max(0, snap(r.from));
+        const to = snap(r.to);
+        if (to <= from) continue;
+        track.spanners.push({ id: uid('s'), ...rest, from, to });
       }
+      pruneSpanners(track);
     }
   });
 
   const project: Project = {
     format: 'solfa',
-    version: 1,
+    version: 3,
     title: raw.title || 'Imported score',
     subtitle: '',
     composer: raw.composer,

@@ -1,3 +1,4 @@
+import { migrateProject } from '../../model/migrate';
 import { isProject } from '../files';
 import { decodeText, zipEntries, type ZipEntry } from '../zip';
 import { buildProject, type Imported } from './build';
@@ -38,7 +39,7 @@ export async function importBytes(name: string, buf: ArrayBuffer): Promise<Impor
   if (/^\s*\{/.test(head)) {
     const data: unknown = JSON.parse(text);
     if (!isProject(data)) throw new Error('Not a Solfa project');
-    return { project: data, notes: [] };
+    return { project: migrateProject(data), notes: [] };
   } else if (/<museScore[\s>]/.test(head)) out = buildProject(parseMscx(text));
   else if (/<score-(partwise|timewise)[\s>]/.test(head)) out = buildProject(parseMusicXml(text));
   else throw new Error('Unsupported file — open .solfa, MusicXML (.musicxml .xml .mxl) MuseScore (.mscz .mscx) or MIDI (.mid)');

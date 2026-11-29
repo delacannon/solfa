@@ -1,30 +1,11 @@
-import {
-  Accidental,
-  Annotation,
-  Articulation,
-  BarlineType,
-  Beam,
-  Curve,
-  Dot,
-  Formatter,
-  Fraction,
-  GraceNote,
-  GraceNoteGroup,
-  Renderer,
-  Stave,
-  StaveConnector,
-  StaveNote,
-  StaveTie,
-  Tuplet as VexTuplet,
-  Voice,
-  VoiceMode,
-} from 'vexflow';
 import { instrument } from '../model/instruments';
-import { accText, keyAlter, keyName, sortPitches, vexKey } from '../model/pitch';
-import { barMap, type BarInfo } from '../model/time';
-import { baseClef, clefAt, plainClef, staffShift, toWritten, writtenFifths } from '../model/transpose';
-import { staffKey, type Artic, type Clef, type Flow, type Instrument, type Interval, type Layout, type NoteEvent, type PageSize, type Project } from '../model/types';
-import { VEX_DUR, notateStaff, type Token } from './notate';
+import { colExtra } from './spacing';
+import { propsOf } from '../model/props';
+import { barAt, barMap, type BarInfo } from '../model/time';
+import { baseClef, staffShift, toWritten, writtenFifths } from '../model/transpose';
+import { WHOLE, staffKey, val, type Clef, type Flow, type Instrument, type Interval, type Layout, type NoteEvent, type PageSize, type Project } from '../model/types';
+import { notateStaff, type Token } from './notate';
+import type { SpanGeo } from './spanners';
 
 /* ───────────────────────── plan ───────────────────────── */
 
@@ -52,6 +33,8 @@ interface BarPlan {
   showTime: boolean;
   showKey: boolean;
   prevFifths: number;
+  /** a multi-bar rest standing for this many empty bars (parts) */
+  multi?: number;
 }
 
 interface SystemPlan {
@@ -60,6 +43,8 @@ interface SystemPlan {
   x: number;
   y: number;
   firstOfFlow: boolean;
+  /** top of each staff, relative to `y` (vertical spacing follows the ink) */
+  tops: number[];
 }
 
 interface TextItem {
@@ -90,6 +75,8 @@ export interface Plan {
   barNumbers: boolean;
   transposed: boolean;
   staves: StaffRef[];
+  /** layout whose local properties apply */
+  layoutId: string;
 }
 
 export const PAGES: Record<PageSize, [number, number]> = {
@@ -117,24 +104,51 @@ function naturalWidth(tokens: Token[][], info: BarInfo, spacing: number, evs: Ma
   for (const staff of tokens)
     for (const t of staff) {
       if (t.fullBar) continue;
-      let extra = cols.get(t.pos - info.start) ?? 0;
       const ev = t.evId ? evs.get(t.evId) : undefined;
-      if (ev) {
-        if (ev.pitches.some((p) => p.alter !== keyAlter(info.fifths, p.step))) extra = Math.max(extra, 7);
-        if (ev.lyric && t.first) extra = Math.max(extra, ev.lyric.length * 3.2);
-        if (ev.pitches.length > 2) extra = Math.max(extra, 3);
-        if (ev.graces?.length && t.first) extra += 6 + ev.graces.length * 11;
-      }
-      cols.set(t.pos - info.start, extra);
+      const extra = ev ? colExtra(ev, info.fifths, t.first) : 0;
+      cols.set(t.pos - info.start, Math.max(cols.get(t.pos - info.start) ?? 0, extra));
     }
   if (!cols.size) return 70 * spacing;
   const xs = [...cols.keys()].sort((a, b) => a - b);
   let w = 0;
   xs.forEach((c, i) => {
     const gap = (xs[i + 1] ?? info.len) - c;
-    w += Math.max(20, 19 * Math.pow(gap / 24, 0.55)) + (cols.get(c) ?? 0);
+    w += Math.max(20, 19 * Math.pow(gap / val(16), 0.55)) + (cols.get(c) ?? 0);
   });
   return w * spacing;
+}
+
+
+/** Diatonic index sitting on each clef's top line (written pitch C0 = 0). */
+const CLEF_TOP: Record<Clef, number> = { treble: 38, bass: 26, alto: 32, tenor: 30, treble8vb: 38, perc: 38 };
+
+/**
+ * Rough ink extents of one staff over a range of bars, in units beyond the staff's own 40:
+ * ledger excursions with stem room, lyric and dynamic rows. Drives vertical spacing — close is enough.
+ */
+function inkExtents(flow: Flow, st: StaffRef, from: number, to: number, transposed: boolean): { above: number; below: number } {
+  const track = flow.tracks[st.key];
+  let above = 0;
+  let below = 0;
+  let lyric = false;
+  const clef = baseClef(st.ins, st.staff, transposed);
+  const shift = staffShift(st.ins, clef, transposed);
+  for (const e of track?.events ?? []) {
+    if (e.pos + e.dur <= from || e.pos >= to) continue;
+    for (const p of e.pitches) {
+      const w = toWritten(p, shift, 0);
+      const y = (CLEF_TOP[clef] - (w.octave * 7 + w.step)) * 5;
+      above = Math.max(above, -y + (e.dur < WHOLE ? 16 : 6));
+      below = Math.max(below, y - 40 + (e.dur < WHOLE ? 16 : 6));
+    }
+    if (e.lyric) lyric = true;
+  }
+  const dyn = (track?.dynamics ?? []).some((d) => d.pos >= from && d.pos < to) || (track?.spanners ?? []).some((s) => s.kind === 'hairpin' && s.from < to && s.to > from);
+  below += lyric ? 34 : 0;
+  below += dyn ? 30 : 0;
+  const ott = (track?.spanners ?? []).some((s) => s.kind === 'ottava' && (s.octaves ?? 1) > 0 && s.from < to && s.to > from);
+  if (ott) above += 16;
+  return { above, below };
 }
 
 export function computePlan(project: Project, layout: Layout): Plan {
@@ -149,7 +163,6 @@ export function computePlan(project: Project, layout: Layout): Plan {
   const margin = (o.margin * MM) / scale;
   const staves = staffRefs(project, layout);
   const staffDist = 40 + o.staffGap * 10;
-  const sysH = Math.max(0, staves.length - 1) * staffDist + 40;
   const sysGap = o.systemGap * 10;
   const isPart = layout.playerIds.length <= 1;
   const longest = (k: 'label' | 'abbr') => staves.reduce((m, s) => Math.max(m, s[k].length), 0);
@@ -198,6 +211,47 @@ export function computePlan(project: Project, layout: Layout): Plan {
         prevFifths: i > 0 ? bars[i - 1].fifths : 0,
       };
     });
+    // parts: runs of two or more silent bars collapse into one multi-bar rest
+    if (isPart) {
+      const busy = new Set<number>([0, ...flow.breaks]);
+      for (const st of staves)
+        for (const e of flow.tracks[st.key]?.events ?? []) {
+          const a = barAt(bars, e.pos).index;
+          const b = barAt(bars, Math.max(e.pos, e.pos + e.dur - 1)).index;
+          for (let i = a; i <= b; i++) busy.add(i);
+        }
+      for (const st of staves) for (const c of flow.tracks[st.key]?.clefs ?? []) busy.add(c.bar);
+      for (const list of [flow.meters, flow.keys, flow.tempos]) for (const c of list) busy.add(c.bar);
+      for (const r of flow.repeats ?? []) busy.add(r.bar);
+      for (const e of flow.endings ?? []) for (let i = e.from; i < e.to; i++) busy.add(i);
+      for (const m of flow.marks ?? []) busy.add(m.bar);
+      for (const h of flow.harmony ?? []) busy.add(barAt(bars, h.pos).index);
+      for (let i = 0; i < plans.length; ) {
+        let j = i;
+        while (j < plans.length && !busy.has(plans[j].info.index) && !(j > i && flow.breaks.includes(plans[j].info.index))) j++;
+        const count = j - i;
+        if (count >= 2) {
+          const first = plans[i];
+          const len = plans.slice(i, j).reduce((a, b) => a + b.info.len, 0);
+          const info = { ...first.info, len };
+          const merged: BarPlan = {
+            ...first,
+            info,
+            multi: count,
+            natural: (60 + Math.min(40, count * 4)) * o.spacing,
+            last: plans[j - 1].last,
+            tokens: staves.map(() => [{ evId: null, pos: info.start, dur: len, rest: true, base: WHOLE, dots: 0 as const, tiePrev: false, tieNext: false, first: false, fullBar: true, voice: 0 }]),
+          };
+          plans.splice(i, count, merged);
+          i++;
+        } else i = Math.max(j, i + 1);
+      }
+    }
+    // note-spacing handles: a per-bar width nudge saved as a layout-local property on the bar
+    for (const b of plans) {
+      const dx = propsOf(project, layout.id, `${flow.id}/bar${b.info.index}`).dx ?? 0;
+      if (dx) b.natural = Math.max(30, b.natural + dx);
+    }
     const widest = (fifths: number) =>
       Math.max(...staves.map((st) => Math.abs(writtenFifths(fifths, staffShift(st.ins, st.clef, !!o.transposed)))));
     const clefBars = new Set(staves.flatMap((st) => (flow.tracks[st.key]?.clefs ?? []).map((c) => c.bar)));
@@ -235,8 +289,9 @@ export function computePlan(project: Project, layout: Layout): Plan {
     }
     if (cur.length) systems.push(cur);
 
+    const sysHBase = Math.max(0, staves.length - 1) * staffDist + 40;
     if (flow.title && (project.flows.length > 1 || flow.title !== project.title)) {
-      if (y + 50 + sysH > H - margin) newPage();
+      if (y + 50 + sysHBase > H - margin) newPage();
       page.texts.push({ x: margin, y: y + 26, text: flow.title, cls: 't-flow' });
       y += 44;
     }
@@ -244,7 +299,17 @@ export function computePlan(project: Project, layout: Layout): Plan {
     // chord names above and roman numerals below need their own room
     const harm = flow.harmony?.length ? 1 : 0;
     systems.forEach((sysBars, si) => {
-      const headroom = (si === 0 ? 34 : 22) + harm * 20;
+      // vertical spacing follows the ink: staves with ledger lines, lyrics or dynamics get more room
+      const from = sysBars[0].info.start;
+      const to = sysBars[sysBars.length - 1].info.start + sysBars[sysBars.length - 1].info.len;
+      const ext = staves.map((st) => inkExtents(flow, st, from, to, !!o.transposed));
+      const tops: number[] = [0];
+      for (let i = 1; i < staves.length; i++) {
+        const want = (ext[i - 1]?.below ?? 0) + (ext[i]?.above ?? 0) + 14;
+        tops.push(tops[i - 1] + 40 + Math.max(staffDist - 40, want));
+      }
+      const sysH = (tops[tops.length - 1] ?? 0) + 40;
+      const headroom = (si === 0 ? 34 : 22) + harm * 20 + Math.max(0, (ext[0]?.above ?? 0) - 14);
       if (y + headroom + sysH > H - margin && page.systems.length) newPage();
       y += headroom;
       const indent = si === 0 ? nameIndent : abbrIndent;
@@ -260,13 +325,30 @@ export function computePlan(project: Project, layout: Layout): Plan {
         b.w = b.natural + b.pad + (extra * b.natural) / notes;
         x += b.w;
       }
-      page.systems.push({ flowIdx, bars: sysBars, x: margin + indent, y, firstOfFlow: si === 0 });
-      y += sysH + sysGap + harm * 24;
+      page.systems.push({ flowIdx, bars: sysBars, x: margin + indent, y, firstOfFlow: si === 0, tops });
+      y += sysH + sysGap + harm * 24 + Math.max(0, (ext[ext.length - 1]?.below ?? 0) - 24);
     });
     y += 20;
   });
 
-  return { pages, W, H, mmW, mmH, pxW, pxH, margin, staffDist, barNumbers: o.barNumbers, transposed: !!o.transposed, staves };
+  // master-page furniture: running header, footer, free text frames
+  const token = (s: string, page: number) =>
+    s
+      .replace(/\{title\}/g, project.title)
+      .replace(/\{subtitle\}/g, project.subtitle)
+      .replace(/\{composer\}/g, project.composer)
+      .replace(/\{layout\}/g, layout.name)
+      .replace(/\{page\}/g, String(page));
+  pages.forEach((pg, i) => {
+    if (o.header && i > 0) pg.texts.push({ x: W / 2, y: margin * 0.55 + 10, text: token(o.header, i + 1), cls: 't-header', anchor: 'middle' });
+    if (o.footer) pg.texts.push({ x: margin, y: H - margin * 0.45, text: token(o.footer, i + 1), cls: 't-footer' });
+    for (const fr of o.frames ?? []) {
+      if (fr.page !== 0 && fr.page !== i + 1) continue;
+      pg.texts.push({ x: fr.x * W, y: fr.y * H, text: token(fr.text, i + 1), cls: `t-frame-${fr.size}`, anchor: fr.align ?? 'middle' });
+    }
+  });
+
+  return { pages, W, H, mmW, mmH, pxW, pxH, margin, staffDist, barNumbers: o.barNumbers, transposed: !!o.transposed, staves, layoutId: layout.id };
 }
 
 /* ───────────────────────── geometry ───────────────────────── */
@@ -285,6 +367,11 @@ export interface TokenGeo {
   w: number;
   h: number;
   page: number;
+  /** stem direction of a note (undefined for rests and whole notes without a stem) */
+  up?: boolean;
+  /** highest and lowest notehead centre */
+  headTop?: number;
+  headBottom?: number;
 }
 
 export interface BarGeo {
@@ -312,6 +399,8 @@ export interface BarGeo {
 
 export interface Geometry {
   bars: BarGeo[];
+  /** drawn pieces of slurs, hairpins and other lines */
+  spans: SpanGeo[];
 }
 
 export function barGeoAt(geo: Geometry, flowId: string, key: string, pos: number): BarGeo | undefined {
@@ -369,374 +458,7 @@ export function hitBar(geo: Geometry, page: number, x: number, y: number): BarGe
   return best;
 }
 
-/* ───────────────────────── drawing ───────────────────────── */
+/* ───────────────────────── dynamics glyphs ───────────────────────── */
 
-const NS = 'http://www.w3.org/2000/svg';
-const ARTIC: Record<Artic, string> = { staccato: 'a.', accent: 'a>', tenuto: 'a-', marcato: 'a^', fermata: 'a@a' };
-const DYN: Record<string, string> = { p: '', m: '', f: '', r: '', s: '', z: '', n: '' };
+const DYN: Record<string, string> = { p: '\ue520', m: '\ue521', f: '\ue522', r: '\ue523', s: '\ue524', z: '\ue525', n: '\ue526' };
 export const dynGlyphs = (text: string) => [...text].map((c) => DYN[c] ?? '').join('');
-const INK = '#1b1712';
-
-function text(svg: SVGSVGElement, x: number, y: number, str: string, cls: string, anchor = 'start', data?: Record<string, string>) {
-  const el = document.createElementNS(NS, 'text');
-  el.setAttribute('x', x.toFixed(2));
-  el.setAttribute('y', y.toFixed(2));
-  el.setAttribute('class', cls);
-  el.setAttribute('text-anchor', anchor);
-  el.setAttribute('fill', INK);
-  if (data) for (const [k, v] of Object.entries(data)) el.setAttribute(`data-${k}`, v);
-  el.textContent = str;
-  svg.appendChild(el);
-  return el;
-}
-
-function tempoMark(svg: SVGSVGElement, x: number, y: number, label: string | undefined, bpm: number) {
-  const el = text(svg, x, y, '', 't-tempo');
-  const add = (s: string, cls: string, dy = 0) => {
-    const ts = document.createElementNS(NS, 'tspan');
-    ts.setAttribute('class', cls);
-    if (dy) ts.setAttribute('dy', String(dy));
-    ts.textContent = s;
-    el.appendChild(ts);
-  };
-  if (label) add(`${label}  `, 't-tempo-word');
-  add('', 't-tempo-note');
-  add(` = ${bpm}`, 't-tempo-num');
-}
-
-export function drawPage(plan: Plan, project: Project, pageIdx: number, host: HTMLElement): Geometry {
-  host.innerHTML = '';
-  const geo: Geometry = { bars: [] };
-  const page = plan.pages[pageIdx];
-  if (!page) return geo;
-  const renderer = new Renderer(host as HTMLDivElement, Renderer.Backends.SVG);
-  renderer.resize(plan.W, plan.H);
-  const ctx = renderer.getContext();
-  const svg = host.querySelector('svg') as SVGSVGElement;
-  svg.setAttribute('viewBox', `0 0 ${plan.W} ${plan.H}`);
-  svg.setAttribute('width', '100%');
-  svg.setAttribute('height', '100%');
-  // the renderer sizes its host in px and disables pointer events; the page owns both
-  host.style.width = '';
-  host.style.height = '';
-  svg.setAttribute('pointer-events', 'auto');
-  svg.style.width = '100%';
-  svg.style.height = '100%';
-  svg.style.display = 'block';
-  ctx.setFillStyle(INK);
-  ctx.setStrokeStyle(INK);
-
-  for (const t of page.texts) text(svg, t.x, t.y, t.text, t.cls, t.anchor);
-
-  const refs = plan.staves;
-  for (const sys of page.systems) {
-    const flow = project.flows[sys.flowIdx];
-    drawSystem(sys, flow);
-  }
-  return geo;
-
-  function drawSystem(sys: SystemPlan, flow: Flow) {
-    const tracks = refs.map((r) => flow.tracks[r.key]);
-    const allBars = barMap(flow);
-    const evMaps = tracks.map((t) => new Map((t?.events ?? []).map((e) => [e.id, e])));
-    const pendingTie = new Map<string, StaveNote>();
-    const sysNotes: { note: StaveNote; ev: NoteEvent }[][] = refs.map(() => []);
-    const staffTop = (i: number) => sys.y + i * plan.staffDist;
-    const sysBottom = staffTop(refs.length - 1) + 40;
-    let firstStaves: Stave[] = [];
-
-    sys.bars.forEach((bar, bi) => {
-      const { info } = bar;
-      // each staff has its own clef and, when transposed, its own key
-      const clefs = refs.map((r, si) => clefAt(tracks[si], info.index, r.clef));
-      const shifts = refs.map((r, si) => staffShift(r.ins, clefs[si], plan.transposed));
-      const fifths = shifts.map((sh) => writtenFifths(info.fifths, sh));
-      const keys = fifths.map(keyName);
-      const staves = refs.map((r, si) => {
-        const st = new Stave(bar.x, staffTop(si) - 40, bar.w);
-        const octave = clefs[si] === 'treble8vb' ? '8vb' : undefined;
-        if (bar.first) {
-          st.addClef(plainClef(clefs[si]), 'default', octave);
-          if (fifths[si] !== 0) st.addKeySignature(keys[si]);
-        } else {
-          if (clefs[si] !== clefAt(tracks[si], info.index - 1, r.clef)) st.addClef(plainClef(clefs[si]), 'small', octave);
-          if (bar.showKey) st.addKeySignature(keys[si], keyName(writtenFifths(bar.prevFifths, shifts[si])));
-        }
-        if (bar.showTime) st.addTimeSignature(`${info.meter.num}/${info.meter.den}`);
-        if (bar.last) st.setEndBarType(BarlineType.END);
-        const rep = flow.repeats?.find((x) => x.bar === info.index);
-        if (rep?.start) st.setBegBarType(BarlineType.REPEAT_BEGIN);
-        if (rep?.end) st.setEndBarType(BarlineType.REPEAT_END);
-        return st;
-      });
-      const noteX = Math.max(...staves.map((s) => s.getNoteStartX())) + (bar.first || bar.showTime || bar.showKey ? 4 : 0);
-      staves.forEach((s) => s.setNoteStartX(noteX).setContext(ctx).draw());
-      if (bi === 0) firstStaves = staves;
-
-      // barlines through multi-staff instruments
-      refs.forEach((r, si) => {
-        if (r.staff !== 0 || r.nStaves < 2) return;
-        const a = staves[si];
-        const b = staves[si + r.nStaves - 1];
-        const rep = flow.repeats?.find((x) => x.bar === info.index);
-        new StaveConnector(a, b).setType(rep?.end || bar.last ? 'boldDoubleRight' : 'singleRight').setContext(ctx).draw();
-        if (rep?.start && !bar.first) new StaveConnector(a, b).setType('boldDoubleLeft').setContext(ctx).draw();
-      });
-
-      const beams: Beam[] = [];
-      const staveVoices: Voice[][] = [];
-      const brackets: VexTuplet[] = [];
-      const made: { note: StaveNote; tok: Token }[][] = [];
-      const beamGroups = Beam.getDefaultBeamGroups(`${info.meter.num}/${info.meter.den}`);
-      /**
-       * Beam groups for one voice of this bar. In 2/4 and 4/4 a half-bar made of four plain eighth
-       * notes is beamed as one group, and so is a 3/4 bar of six; everything else beams by the beat.
-       * A pickup bar is one group.
-       */
-      const groupsFor = (list: { tok: Token }[]) => {
-        if (info.lead) return [new Fraction(Math.max(1, Math.round(info.len / 12)), 32)];
-        // 3/4: a bar of six plain eighths runs under one beam
-        if (info.meter.num === 3 && info.meter.den === 4 && list.length === 6 && list.every((x) => !x.tok.rest && x.tok.base === 48 && !x.tok.dots && !x.tok.tuplet))
-          return [new Fraction(3, 4)];
-        if (info.meter.den !== 4 || info.meter.num % 2) return beamGroups;
-        const out: Fraction[] = [];
-        for (let h = 0; h < info.len; h += 192) {
-          const inHalf = list.filter((x) => x.tok.pos - info.start >= h && x.tok.pos - info.start < h + 192);
-          const four = inHalf.length === 4 && inHalf.every((x) => !x.tok.rest && x.tok.base === 48 && !x.tok.dots && !x.tok.tuplet);
-          out.push(...(four ? [new Fraction(2, 4)] : [new Fraction(1, 4), new Fraction(1, 4)]));
-        }
-        return out;
-      };
-      // steps that carried an accidental foreign to the key in the previous bar, per player (any staff, any octave)
-      const altered = (playerId: string) => {
-        const out = new Map<number, number>();
-        if (info.index === 0) return out;
-        const from = allBars[info.index - 1].start;
-        refs.forEach((r, i) => {
-          if (r.playerId !== playerId) return;
-          for (const e of tracks[i]?.events ?? []) {
-            if (e.pos < from || e.pos >= info.start) continue;
-            for (const p of e.pitches) {
-              const w = toWritten(p, shifts[i], info.fifths);
-              if (w.alter !== keyAlter(fifths[i], w.step)) out.set(w.step, w.alter);
-            }
-          }
-        });
-        return out;
-      };
-      refs.forEach((_r, si) => {
-        const row: { note: StaveNote; tok: Token }[] = [];
-        const byVoice = new Map<number, { note: StaveNote; tok: Token }[]>();
-        const tuplets = new Map((tracks[si]?.tuplets ?? []).map((t) => [t.id, t]));
-        // two or more voices in a bar: odd ones stem up, even ones down, rests move out of the way
-        const multi = new Set(bar.tokens[si].map((t) => t.voice)).size > 1;
-        for (const tok of bar.tokens[si]) {
-          const dur = VEX_DUR[tok.base] + (tok.dots ? 'd' : '') + (tok.rest ? 'r' : '');
-          const ev = tok.evId ? evMaps[si].get(tok.evId) : undefined;
-          const stem = multi ? (tok.voice % 2 === 0 ? 1 : -1) : 0;
-          let note: StaveNote;
-          if (!ev) {
-            note = new StaveNote({ keys: [!multi ? 'b/4' : stem > 0 ? 'f/5' : 'e/4'], duration: dur, alignCenter: !!tok.fullBar });
-          } else {
-            const clef = plainClef(clefs[si]);
-            const keys = sortPitches(ev.pitches).map((p) => vexKey(toWritten(p, shifts[si], info.fifths)));
-            note = new StaveNote(stem ? { keys, duration: dur, clef, stemDirection: stem } : { keys, duration: dur, clef, autoStem: true });
-            note.setAttribute('id', `${ev.id}_${tok.pos}`);
-            const up = note.getStemDirection() > 0;
-            for (const a of ev.artics ?? []) {
-              if (a === 'fermata' ? !tok.tieNext : tok.first)
-                note.addModifier(new Articulation(ARTIC[a]).setPosition(a === 'fermata' || !up ? 3 : 4));
-            }
-            if (ev.lyric && tok.first) {
-              const an = new Annotation(ev.lyric).setVerticalJustification(Annotation.VerticalJustify.BOTTOM);
-              an.setFont('Academico', 13);
-              note.addModifier(an);
-            }
-            if (ev.graces?.length && tok.first) {
-              const graces = ev.graces.map((chord) => {
-                const ps = sortPitches(chord).map((p) => toWritten(p, shifts[si], info.fifths));
-                const g = new GraceNote({ keys: ps.map(vexKey), duration: '8', slash: ev.graces!.length === 1, clef: plainClef(clefs[si]) });
-                ps.forEach((p, i) => p.alter !== keyAlter(fifths[si], p.step) && g.addModifier(new Accidental(accText(p.alter) || 'n'), i));
-                return g;
-              });
-              const group = new GraceNoteGroup(graces, false);
-              if (graces.length > 1) group.beamNotes();
-              note.addModifier(group, 0);
-            }
-            sysNotes[si].push({ note, ev });
-          }
-          if (tok.dots) Dot.buildAndAttach([note], { all: true });
-          row.push({ note, tok });
-          byVoice.set(tok.voice, [...(byVoice.get(tok.voice) ?? []), { note, tok }]);
-        }
-        made.push(row);
-        const vs: Voice[] = [];
-        for (const [v, list] of byVoice) {
-          const voice = new Voice({ numBeats: info.meter.num, beatValue: info.meter.den }).setMode(VoiceMode.SOFT);
-          voice.addTickables(list.map((x) => x.note));
-          vs.push(voice);
-          // tuplet brackets: one per run of tokens sharing a tuplet
-          for (let i = 0; i < list.length; ) {
-            const id = list[i].tok.tuplet;
-            let j = i + 1;
-            while (id && j < list.length && list[j].tok.tuplet === id) j++;
-            const tp = id ? tuplets.get(id) : undefined;
-            if (tp) {
-              const notes = list.slice(i, j).map((x) => x.note);
-              const below = multi ? v % 2 === 1 : notes.filter((n) => !n.isRest() && n.getStemDirection() < 0).length > notes.length / 2;
-              brackets.push(new VexTuplet(notes, { numNotes: tp.actual, notesOccupied: tp.normal, location: below ? -1 : 1 }));
-            }
-            i = j;
-          }
-          const beamable = list.filter((x) => !x.tok.rest || x.tok.base < 96).map((x) => x.note);
-          if (beamable.length)
-            beams.push(...Beam.generateBeams(beamable, multi ? { groups: groupsFor(list), stemDirection: v % 2 === 0 ? 1 : -1 } : { groups: groupsFor(list) }));
-        }
-        Accidental.applyAccidentals(vs, keys[si]);
-        // courtesy accidentals: a note back in the key right after a bar that altered it (in either hand) gets its sign once
-        const before = altered(refs[si].playerId);
-        if (before.size) {
-          const done = new Set<string>();
-          for (const { note, tok } of row) {
-            const ev = tok.evId ? evMaps[si].get(tok.evId) : undefined;
-            if (!ev || tok.tiePrev) continue;
-            sortPitches(ev.pitches).forEach((p, i) => {
-              const w = toWritten(p, shifts[si], info.fifths);
-              const id = `${w.step}/${w.octave}`;
-              const was = before.get(w.step);
-              if (was === undefined || done.has(id)) return;
-              done.add(id);
-              const shown = note.getModifiers().some((m) => m.getCategory() === 'Accidental' && m.getIndex() === i);
-              if (was !== w.alter && w.alter === keyAlter(fifths[si], w.step) && !shown) note.addModifier(new Accidental(accText(w.alter) || 'n'), i);
-            });
-          }
-        }
-        staveVoices.push(vs);
-      });
-
-      const fmt = new Formatter();
-      staveVoices.forEach((vs) => fmt.joinVoices(vs));
-      fmt.format(staveVoices.flat(), Math.max(30, bar.x + bar.w - noteX - 16));
-      staveVoices.forEach((vs, si) => vs.forEach((v) => v.draw(ctx, staves[si])));
-      beams.forEach((b) => b.setContext(ctx).draw());
-      brackets.forEach((t) => t.setContext(ctx).draw());
-
-      refs.forEach((r, si) => {
-        // ties
-        for (const { note, tok } of made[si]) {
-          if (tok.rest) continue;
-          const tieKey = `${si}:${tok.voice}`;
-          if (tok.tiePrev) {
-            new StaveTie({ firstNote: pendingTie.get(tieKey) ?? null, lastNote: note }).setContext(ctx).draw();
-            pendingTie.delete(tieKey);
-          }
-          if (tok.tieNext) pendingTie.set(tieKey, note);
-        }
-        // geometry
-        const tokens: TokenGeo[] = made[si].map(({ note, tok }) => {
-          const bb = note.getBoundingBox();
-          return {
-            evId: tok.evId,
-            flowId: flow.id,
-            staffKey: r.key,
-            pos: tok.pos,
-            dur: tok.dur,
-            rest: tok.rest,
-            fullBar: !!tok.fullBar,
-            voice: tok.voice,
-            x: note.getAbsoluteX(),
-            y: bb.getY(),
-            w: Math.max(12, note.getGlyphWidth?.() ?? 12),
-            h: bb.getH(),
-            page: pageIdx,
-          };
-        });
-        const g: BarGeo = {
-          flowId: flow.id,
-          staffKey: r.key,
-          bar: info.index,
-          start: info.start,
-          len: info.len,
-          x: bar.x,
-          w: bar.w,
-          noteX,
-          top: staffTop(si),
-          bottom: staffTop(si) + 40,
-          sysTop: sys.y,
-          sysBottom,
-          page: pageIdx,
-          tokens,
-          clef: clefs[si],
-          shift: shifts[si],
-          fifths: fifths[si],
-          tuplets: (tracks[si]?.tuplets ?? []).filter((t) => t.pos >= info.start && t.pos < info.start + info.len).map((t) => ({ pos: t.pos, span: t.span, voice: t.voice })),
-        };
-        geo.bars.push(g);
-        // dynamics
-        for (const d of tracks[si]?.dynamics ?? []) {
-          if (d.pos < info.start || d.pos >= info.start + info.len) continue;
-          const low = tokens.reduce((m, t) => (Math.abs(t.pos - d.pos) < 48 ? Math.max(m, t.y + t.h) : m), g.bottom);
-          text(svg, xAt(g, d.pos) + 4, Math.max(g.bottom + 32, low + 24), dynGlyphs(d.text), 't-dyn', 'middle', { dyn: d.id });
-        }
-      });
-
-      // tempo & bar number
-      const tempo = flow.tempos.find((t) => t.bar === info.index);
-      if (tempo) tempoMark(svg, bar.first ? bar.x + 4 : noteX - 6, sys.y - (flow.harmony?.length ? 48 : 26), tempo.text, tempo.bpm);
-      if (bar.first && info.index > 0 && plan.barNumbers) text(svg, bar.x + 16, sys.y - 16, String(info.number), 't-barno');
-    });
-
-    // harmony: chord symbol above the system, function (roman numeral) below it
-    for (const h of flow.harmony ?? []) {
-      const g = geo.bars.find((b) => b.page === pageIdx && b.flowId === flow.id && b.staffKey === refs[0].key && b.sysTop === sys.y && h.pos >= b.start && h.pos < b.start + b.len);
-      if (!g) continue;
-      const x = xAt(g, h.pos) + 2;
-      text(svg, x, sys.y - 18, h.name, 't-chord', 'start', { harmony: h.id });
-      text(svg, x, sysBottom + 50, h.roman, 't-roman', 'start', { harmony: h.id });
-    }
-
-    // dangling ties continue on the next system
-    pendingTie.forEach((n) => new StaveTie({ firstNote: n, lastNote: null }).setContext(ctx).draw());
-
-    // slurs
-    refs.forEach((_, si) => {
-      const evm = evMaps[si];
-      for (const sl of tracks[si]?.slurs ?? []) {
-        const a = evm.get(sl.from);
-        const b = evm.get(sl.to);
-        if (!a || !b) continue;
-        const inside = sysNotes[si].filter((n) => n.ev.pos >= a.pos && n.ev.pos <= b.pos && (n.ev.voice ?? 0) === (a.voice ?? 0));
-        if (inside.length < 2) continue;
-        const first = inside[0].note;
-        const last = inside[inside.length - 1].note;
-        const up = inside.filter((n) => n.note.getStemDirection() > 0).length >= inside.length / 2;
-        try {
-          new Curve(first, last, { invert: !up, position: up ? 2 : 1, positionEnd: up ? 2 : 1, cps: [{ x: 0, y: 12 }, { x: 0, y: 12 }] })
-            .setContext(ctx)
-            .draw();
-        } catch {
-          /* a slur must never break the page */
-        }
-      }
-    });
-
-    // system start: line, braces, bracket, names
-    if (firstStaves.length > 1) {
-      new StaveConnector(firstStaves[0], firstStaves[firstStaves.length - 1]).setType('singleLeft').setContext(ctx).draw();
-      const players = new Set(refs.map((r) => r.playerId));
-      if (players.size > 1)
-        new StaveConnector(firstStaves[0], firstStaves[firstStaves.length - 1]).setType('bracket').setContext(ctx).draw();
-    }
-    refs.forEach((r, si) => {
-      if (r.staff !== 0) return;
-      const midY = (staffTop(si) + staffTop(si + r.nStaves - 1) + 40) / 2;
-      let off = 14;
-      if (r.nStaves > 1) {
-        new StaveConnector(firstStaves[si], firstStaves[si + r.nStaves - 1]).setType('brace').setContext(ctx).draw();
-        off = 28;
-      }
-      const multi = new Set(refs.map((x) => x.playerId)).size > 1;
-      if (multi) text(svg, sys.x - off - (multi ? 6 : 0), midY + 5, sys.firstOfFlow ? r.label : r.abbr, 't-staff', 'end');
-    });
-  }
-}
