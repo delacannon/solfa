@@ -43,14 +43,14 @@ const rect = (parent: Element, x: number, y: number, w: number, h: number) => el
 /** Diatonic index of the written pitch (C0 = 0). */
 const dia = (p: { step: number; octave: number }) => p.octave * 7 + p.step;
 /** Diatonic index sitting on each clef's top line. */
-const TOP: Record<Clef, number> = { treble: 38, bass: 26, alto: 32, tenor: 30, treble8vb: 38 };
+const TOP: Record<Clef, number> = { treble: 38, bass: 26, alto: 32, tenor: 30, treble8vb: 38, perc: 38 };
 /** y (engraving units from the staff's top line) of a written pitch. */
 const yOf = (clef: Clef, p: { step: number; octave: number }) => (TOP[clef] - dia(p)) * 5;
 
 /** Key signature accidental columns, as diatonic indices on the treble staff. */
 const SHARPS_TREBLE = [38, 35, 39, 36, 33, 37, 34];
 const FLATS_TREBLE = [34, 37, 33, 36, 32, 35, 31];
-const CLEF_KEY_OFFSET: Record<Clef, number> = { treble: 0, treble8vb: 0, bass: -12, alto: -7, tenor: -9 };
+const CLEF_KEY_OFFSET: Record<Clef, number> = { treble: 0, treble8vb: 0, bass: -12, alto: -7, tenor: -9, perc: 0 };
 const TENOR_SHARPS = [24, 28, 25, 29, 26, 30, 27];
 function keySigSlots(clef: Clef, fifths: number): { d: number; alter: number }[] {
   const n = Math.min(7, Math.abs(fifths));
@@ -64,6 +64,7 @@ const CLEF_GLYPH: Record<Clef, [string, number]> = {
   bass: [GLYPH.fClef, 10],
   alto: [GLYPH.cClef, 20],
   tenor: [GLYPH.cClef, 10],
+  perc: ['\ue069', 20],
 };
 
 const ARTIC_GLYPH: Record<Artic, [string, string]> = {
@@ -187,6 +188,7 @@ export function drawPageSolfa(plan: Plan, project: Project, pageIdx: number, hos
       if (drawKey) {
         let wmax = 0;
         refs.forEach((_r, si) => {
+          if (clefs[si] === 'perc') return;
           let x = headerX;
           const prev = bar.first ? 0 : writtenFifths(bar.prevFifths, shifts[si]);
           const now = fifths[si];
@@ -339,7 +341,8 @@ export function drawPageSolfa(plan: Plan, project: Project, pageIdx: number, hos
             const w = toWritten(p, shifts[si], info.fifths);
             return { ...w, octave: w.octave - ott, src: p };
           });
-          const ys = written.map((w) => dTop + yOf(dClef, w));
+          // unpitched percussion sits on the middle line, whatever was stored
+          const ys = r.ins.perc !== undefined ? written.map(() => dTop + 20) : written.map((w) => dTop + yOf(dClef, w));
           const up = own.stem ? own.stem === 'up' : multi ? tok.voice % 2 === 0 : (ys[0] + ys[ys.length - 1]) / 2 > dTop + 20;
           const headG = HEAD_FOR(tok.base);
           const headW = gw(headG);

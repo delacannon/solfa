@@ -7,7 +7,7 @@ import { TPQ, type Flow, type Project, type Sound } from '../model/types';
 /** Ticks per quarter written to the file (MIDI cannot hold the notation grid exactly). */
 const DIVISION = 960;
 
-const PROGRAM: Record<Sound, number> = { piano: 0, strings: 48, wind: 73, brass: 60, pluck: 24, voice: 52, mallet: 12 };
+const PROGRAM: Record<Sound, number> = { piano: 0, strings: 48, wind: 73, brass: 60, pluck: 24, voice: 52, mallet: 12, drum: 0 };
 
 const varlen = (n: number) => {
   const out = [n & 0x7f];
@@ -47,7 +47,8 @@ export function toMidi(project: Project, flow: Flow): Uint8Array {
   const channels = [0, 1, 2, 3, 4, 5, 6, 7, 8, 10, 11, 12, 13, 14, 15];
   project.players.forEach((pl, pi) => {
     const ins = instrument(pl.instrumentId);
-    const channel = channels[pi % channels.length];
+    // unpitched percussion goes to the General MIDI drum channel with its own key
+    const channel = ins.perc !== undefined ? 9 : channels[pi % channels.length];
     ins.staves.forEach((_, si) => {
       const tr = flow.tracks[`${pl.id}:${si}`];
       const name = str(pl.name);
@@ -57,7 +58,7 @@ export function toMidi(project: Project, flow: Flow): Uint8Array {
       ];
       for (const e of tr?.events ?? [])
         for (const p of e.pitches) {
-          const m = Math.max(0, Math.min(127, midiOf(p)));
+          const m = ins.perc ?? Math.max(0, Math.min(127, midiOf(p)));
           ev.push({ t: e.pos, d: [0x90 | channel, m, Math.max(1, Math.min(127, Math.round(levelAt(tr, e.pos) * 124)))] });
           ev.push({ t: e.pos + e.dur, d: [0x80 | channel, m, 0], off: true });
         }

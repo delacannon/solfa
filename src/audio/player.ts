@@ -22,6 +22,8 @@ const PATCH: Record<Sound, Patch> = {
   pluck: { osc: [['triangle', 1, 0.7, 0], ['square', 1, 0.1, 0]], cutoff: 3400, attack: 0.003, decay: 1.1, release: 0.15 },
   voice: { osc: [['sine', 1, 0.7, 0], ['triangle', 1, 0.25, 4]], cutoff: 2600, attack: 0.07, decay: 0, release: 0.16 },
   mallet: { osc: [['sine', 1, 0.8, 0], ['sine', 4, 0.2, 0]], cutoff: 6000, attack: 0.002, decay: 0.9, release: 0.2 },
+  // unpitched percussion: inharmonic partials, very fast decay — a thunk rather than a tone
+  drum: { osc: [['triangle', 1, 0.8, 0], ['square', 1.78, 0.35, 15], ['sawtooth', 2.73, 0.2, -22]], cutoff: 2600, attack: 0.001, decay: 0.28, release: 0.06 },
 };
 
 /** Loudness (0–1) each dynamic plays at. */
@@ -61,7 +63,7 @@ function audio(): AudioContext {
 
 const loaded = new Map<string, Map<number, AudioBuffer>>();
 const loading = new Map<string, Promise<void>>();
-const PERCUSSIVE = new Set<Sound>(['piano', 'pluck', 'mallet']);
+const PERCUSSIVE = new Set<Sound>(['piano', 'pluck', 'mallet', 'drum']);
 
 /** Fetch and decode one sample set once. Resolves even on failure — the synth patch is the fallback. */
 export function loadSet(set: string): Promise<void> {

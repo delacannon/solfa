@@ -51,7 +51,9 @@ export function parseKey(input: string): number | null {
 }
 
 export const clefCentre = (clef: Clef): Pitch =>
-  clef === 'bass'
+  clef === 'perc'
+    ? { step: 6, alter: 0, octave: 4 }
+    : clef === 'bass'
     ? { step: 1, alter: 0, octave: 3 }
     : clef === 'alto'
       ? { step: 0, alter: 0, octave: 4 }

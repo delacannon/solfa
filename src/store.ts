@@ -609,7 +609,8 @@ export const cmd = {
     const before = [...track0.events].reverse().find((e) => e.pos <= c.pos && vOf(e) === v) ?? [...track0.events].reverse().find((e) => e.pos <= c.pos);
     // typed letters name written pitches: work on the staff as shown, store what sounds
     const ref = before ? toWritten(before.pitches[before.pitches.length - 1], view.shift, view.concert) : clefCentre(plainClef(view.clef));
-    const pitch = toConcert(nearest(step, ref, s.acc ?? keyAlter(view.written, step)), view.shift, view.concert);
+    const unpitched = staffInfo(s.project, c.staffKey).ins.perc !== undefined;
+    const pitch = unpitched ? { step: 6, alter: 0, octave: 4 } : toConcert(nearest(step, ref, s.acc ?? keyAlter(view.written, step)), view.shift, view.concert);
     const existing = track0.events.find((e) => e.pos === c.pos && vOf(e) === v);
     let id = existing?.id ?? uid('e');
     if (s.grace) {
@@ -1274,7 +1275,7 @@ export const cmd = {
     // a melody goes in the right hand; on a single staff it takes the place of the block chords
     const tuneKey = !opts.melody ? null : grand ? staffKey(pid, 0) : opts.notes ? null : key;
     if (opts.melody && !tuneKey) return toast('A melody needs its own staff: use a piano, or untick “Write the chords as notes too”', 4500);
-    const floor = grand ? 43 : ({ treble: 60, treble8vb: 48, alto: 53, tenor: 50, bass: 43 } as const)[staffView(s, flow0, key, first.start).clef];
+    const floor = grand ? 43 : ({ treble: 60, treble8vb: 48, alto: 53, tenor: 50, bass: 43, perc: 60 } as const)[staffView(s, flow0, key, first.start).clef];
     let count = 0;
     let end = first.start;
     // smooth voicing: every chord stays near the hand position of the one before

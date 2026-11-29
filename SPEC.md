@@ -67,8 +67,8 @@ system/page casting-off, playback schedule.
       system-break continuation, played (ramps, sustain, trills), MusicXML both ways.
 - [x] Item properties: per-item overrides (stem, beam, tie/curve side, offsets, hidden), global or
       per layout; Properties panel, `F` flips, arrows nudge in Engrave mode.
-- [ ] Chord symbols as items, figured bass, playing techniques, repeats/endings (1st/2nd), cues,
-      ornaments beyond trills, insert mode, lock-duration re-pitching.
+- [ ] Chord symbols as items, figured bass, playing techniques, cues, ornaments beyond trills,
+      lock-duration re-pitching, percussion kits (multi-instrument 5-line staves), ossia, divisi.
 - [x] Page view: single column or two-page spreads (status bar toggle / palette), zoom auto-fits.
 - [ ] Galley (continuous) view.
 
@@ -113,6 +113,13 @@ system/page casting-off, playback schedule.
 - [x] 1st / 2nd endings (voltas) over marked bars (palette); drawn as brackets, playback skips the first ending on the repeat, MusicXML both ways, MuseScore (Volta) in.
 - [x] Rehearsal marks (`Shift+A`, next free letter suggested); boxed above the system, MusicXML both ways, MuseScore in.
 - [x] Multi-bar rests in parts: runs of silent bars collapse to one bar with the H-bar and count (automatic, score layouts keep every bar).
+- [x] Segno / Coda / Fine / To Coda signs and D.C. / D.S. al Fine / al Coda instructions (palette, per bar); drawn above the top staff, playback follows the jump, MusicXML both ways.
+- [x] Insert mode (`I` in note input): new notes and rests push the voice's later music right instead of overwriting.
+- [x] Cross-staff beaming (`N` / `M` on a selection): notes of a grand-staff instrument drawn on the neighbouring staff, beamed with their own voice; mixed groups take a flat beam between the staves.
+- [x] Note-spacing handles (Engrave: `Alt ←/→` on the clicked bar, layout-local).
+- [x] Running header / footer with tokens and free text frames per layout (Engrave inspector).
+- [x] Condensing: a layout option joins pairs of identical single-staff instruments onto one staff ("Flute 1.2", upper / lower voice), engraved from the parts.
+- [x] Unpitched percussion: snare, bass drum, crash, triangle, woodblock on a percussion-clef staff, written on the middle line; drum-channel MIDI export, thunk synth playback.
 - [ ] PNG/SVG per page, batch part export, booklet/spreads.
 
 ## 4. Engraving engine

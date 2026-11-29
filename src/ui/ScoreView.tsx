@@ -35,7 +35,7 @@ function ledgers(step: number): number[] {
 }
 
 /** Diatonic index of the top staff line. */
-const TOP_LINE: Record<Clef, number> = { treble: 38, bass: 26, alto: 32, tenor: 30, treble8vb: 38 };
+const TOP_LINE: Record<Clef, number> = { treble: 38, bass: 26, alto: 32, tenor: 30, treble8vb: 38, perc: 38 };
 
 interface Ghost {
   page: number;

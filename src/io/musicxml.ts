@@ -10,9 +10,9 @@ import { TPQ, VOICES, val, type Clef, type Flow, type Pitch, type Project, type 
 const TYPE: Record<number, string> = Object.fromEntries(
   ([[1, 'whole'], [2, 'half'], [4, 'quarter'], [8, 'eighth'], [16, '16th'], [32, '32nd'], [64, '64th'], [128, '128th']] as const).map(([n, name]) => [val(n), name]),
 );
-const CLEF: Record<Clef, [string, number]> = { treble: ['G', 2], bass: ['F', 4], alto: ['C', 3], tenor: ['C', 4], treble8vb: ['G', 2] };
+const CLEF: Record<Clef, [string, number]> = { treble: ['G', 2], bass: ['F', 4], alto: ['C', 3], tenor: ['C', 4], treble8vb: ['G', 2], perc: ['percussion', 2] };
 const clefXml = (c: Clef, n: number) =>
-  `<clef number="${n}"><sign>${CLEF[c][0]}</sign><line>${CLEF[c][1]}</line>${c === 'treble8vb' ? '<clef-octave-change>-1</clef-octave-change>' : ''}</clef>`;
+  c === 'perc' ? `<clef number="${n}"><sign>percussion</sign></clef>` : `<clef number="${n}"><sign>${CLEF[c][0]}</sign><line>${CLEF[c][1]}</line>${c === 'treble8vb' ? '<clef-octave-change>-1</clef-octave-change>' : ''}</clef>`;
 const esc = (s: string) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
 
 /** MusicXML 4.0 partwise export of one flow. */

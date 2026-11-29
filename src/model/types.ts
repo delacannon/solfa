@@ -192,7 +192,7 @@ export interface Flow {
 }
 
 /** `treble8vb`: treble clef sounding an octave lower (tenor voice). */
-export type Clef = 'treble' | 'bass' | 'alto' | 'tenor' | 'treble8vb';
+export type Clef = 'treble' | 'bass' | 'alto' | 'tenor' | 'treble8vb' | 'perc';
 
 /** Sounding pitch relative to written pitch: B♭ clarinet is { chromatic: -2, diatonic: -1 }. */
 export interface Interval {
@@ -205,7 +205,7 @@ export interface ClefChange {
   bar: number;
   clef: Clef;
 }
-export type Sound = 'piano' | 'strings' | 'wind' | 'brass' | 'pluck' | 'voice' | 'mallet';
+export type Sound = 'piano' | 'strings' | 'wind' | 'brass' | 'pluck' | 'voice' | 'mallet' | 'drum';
 
 export interface Instrument {
   id: string;
@@ -221,6 +221,8 @@ export interface Instrument {
   transpose?: Interval;
   /** clef of the first staff when shown transposed, if it differs (bass clarinet reads treble) */
   transposedClef?: Clef;
+  /** unpitched percussion: the General MIDI key it sounds as; written on the middle line */
+  perc?: number;
 }
 
 export interface Player {

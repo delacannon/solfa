@@ -120,7 +120,7 @@ function naturalWidth(tokens: Token[][], info: BarInfo, spacing: number, evs: Ma
 
 
 /** Diatonic index sitting on each clef's top line (written pitch C0 = 0). */
-const CLEF_TOP: Record<Clef, number> = { treble: 38, bass: 26, alto: 32, tenor: 30, treble8vb: 38 };
+const CLEF_TOP: Record<Clef, number> = { treble: 38, bass: 26, alto: 32, tenor: 30, treble8vb: 38, perc: 38 };
 
 /**
  * Rough ink extents of one staff over a range of bars, in units beyond the staff's own 40:
