@@ -9,6 +9,7 @@ import { ContextMenu, type MenuState } from './ContextMenu';
 import { DURS, Glyph, Kbd } from './bits';
 import { setGeometry } from './geoCache';
 import { drawPageSolfa } from '../engine/render';
+import { condenseProject } from '../model/condense';
 import { Popover } from './Popover';
 
 interface Mark {
@@ -64,7 +65,8 @@ export function ScoreView({ interactive = true, guides = false }: { interactive?
   const mode = useStore((s) => s.mode);
   const loop = useStore((s) => s.loop);
 
-  const plan = useMemo(() => computePlan(project, layout), [project, layout]);
+  const drawn = useMemo(() => (layout.opts.condensed ? condenseProject(project, layout) : { project, layout }), [project, layout]);
+  const plan = useMemo(() => computePlan(drawn.project, drawn.layout), [drawn]);
   const hosts = useRef<(HTMLDivElement | null)[]>([]);
   const pageEls = useRef<(HTMLDivElement | null)[]>([]);
   const wrap = useRef<HTMLDivElement>(null);
@@ -90,7 +92,7 @@ export function ScoreView({ interactive = true, guides = false }: { interactive?
       const host = hosts.current[i];
       if (!host) return;
       try {
-        const g = drawPageSolfa(plan, project, i, host);
+        const g = drawPageSolfa(plan, drawn.project, i, host);
         bars.push(...g.bars);
         spans.push(...g.spans);
       } catch (err) {
@@ -99,7 +101,7 @@ export function ScoreView({ interactive = true, guides = false }: { interactive?
     });
     setGeo({ bars, spans });
     setGeometry({ bars, spans });
-  }, [plan, project]);
+  }, [plan, drawn]);
 
   // selection colouring lives outside the engraving pass → instant
   useLayoutEffect(() => {

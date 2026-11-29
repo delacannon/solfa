@@ -259,6 +259,8 @@ export interface LayoutOptions {
   footer?: string;
   /** free text frames, positioned as fractions of the page */
   frames?: TextFrame[];
+  /** players of the same single-staff instrument share one staff in this layout */
+  condensed?: boolean;
 }
 
 /** A text frame pinned to a page of one layout. */
