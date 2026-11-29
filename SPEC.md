@@ -161,9 +161,11 @@ src/
 
 1. Voices per staff, tuplets, grace notes, hairpins, chord symbols.
 2. Triplet detection in recording, irregular tuplets; galley view; transposed layouts.
-3. Own engraving renderer — first pass shipped behind `?engine=solfa` (SMuFL glyphs straight to SVG,
-   same geometry contract: staves, clefs, keys, meters, chords, accidentals + courtesy, ledger lines,
-   beams with secondaries, tuplet brackets (nested), ties, graces, articulations, lyrics, braces,
-   repeats, spanners). Next: skylines/collision avoidance, measured spacing, parity pass, drop VexFlow.
+3. Own engraving renderer — **the default** (SMuFL glyphs straight to SVG, same geometry contract:
+   staves, clefs, keys with cancellation, meters, chords, accidentals + courtesy, ledger lines, beams
+   with conventional wide groups and secondaries, nested tuplet brackets, ties, graces, articulations,
+   lyrics under the ink, braces, repeats, spanners, multi-voice). VexFlow remains as a fallback behind
+   `?engine=vexflow` / the palette for one release. Next: skylines/collision avoidance, vertical
+   spacing from real ink, then remove VexFlow (the Bravura/Academico fonts stay).
 4. Sampled playback (SFZ), editable piano roll, WebMIDI in/out.
 5. Collaboration (CRDT over the event model), PWA/offline install.

@@ -391,7 +391,18 @@ export function drawPageSolfa(plan: Plan, project: Project, pageIdx: number, hos
           }
           if (cur.length > 1) groups.push(cur);
 
-          /* merge 4-eighth halves / six-eighth 3/4 like the old renderer: skipped — groups by beat read fine */
+          /* wider conventional groups: six plain eighths fill a 3/4 bar; four fill a half of 4/4 (2/4, 2/2) */
+          const plain8 = (l: Laid) => !!l.ev && l.tok.base === val(8) && !l.tok.dots && !l.tok.tuplet;
+          const merge = (from: number, to: number) => {
+            const inside = groups.filter((grp) => grp[0].tok.pos >= from && grp[0].tok.pos < to);
+            const toks = notes.filter((l) => l.tok.pos >= from && l.tok.pos < to);
+            if (inside.length < 2 || !toks.every(plain8) || toks.length !== inside.reduce((a, g) => a + g.length, 0)) return;
+            const joined = inside.flat();
+            groups.splice(groups.indexOf(inside[0]), inside.length, joined);
+          };
+          if (!info.lead && info.meter.num === 3 && info.meter.den === 4) merge(info.start, info.start + info.len);
+          if (!info.lead && info.meter.den <= 4 && info.meter.num % 2 === 0)
+            for (let h = 0; h < info.len; h += val(2)) merge(info.start + h, info.start + h + val(2));
           const grouped = new Set(groups.flat());
           const forcedDir = multi ? (v % 2 === 0 ? true : false) : undefined;
 
@@ -513,7 +524,11 @@ export function drawPageSolfa(plan: Plan, project: Project, pageIdx: number, hos
             const yA = aboveNote ? Math.min(yHead - 12, top - 8) : Math.max(yHead + 15, top + 52);
             glyph(svg, l.x + l.headW / 2 - gw(ARTIC_GLYPH[a][0]) / 2, yA, ARTIC_GLYPH[a][aboveNote ? 0 : 1]);
           }
-          if (l.ev.lyric) txt(svg, l.x + l.headW / 2, staffTop(si) + 40 + 26, l.ev.lyric, 't-lyric', 'middle');
+          if (l.ev.lyric) {
+            // under the lowest ink of this bar's staff, and on one line for the whole bar
+            const low = Math.max(staffTop(si) + 40, ...laids.flatMap((q) => [...q.heads.map((h) => h.y + 6), q.tip ?? -Infinity]));
+            txt(svg, l.x + l.headW / 2, low + 20, l.ev.lyric, 't-lyric', 'middle');
+          }
         }
 
         /* ties */

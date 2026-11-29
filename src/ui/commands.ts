@@ -89,7 +89,7 @@ export function commands(): Command[] {
     { id: 'file.lullaby', title: 'New from example: lullaby chord study (3/4, slash chords, broken-chord left hand, 18 bars)', group: 'File', run: () => cmd.newProject('lullaby') },
     { id: 'file.twopage', title: 'New from template: Two-page piano piece (slow, cinematic, 40 bars)', group: 'File', run: () => cmd.newProject('twopage') },
     { id: 'file.demo', title: 'Load the demo project', group: 'File', run: () => cmd.newProject('demo') },
-    { id: 'view.engine', title: 'Engraving engine: switch Solfa ↔ VexFlow (experimental, reloads)', group: 'View', run: () => {
+    { id: 'view.engine', title: 'Engraving engine: switch Solfa ↔ VexFlow fallback (reloads)', group: 'View', run: () => {
       localStorage.setItem('solfa.engine', engineChoice() === 'solfa' ? 'vexflow' : 'solfa');
       window.location.reload();
     } },

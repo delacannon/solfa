@@ -10,14 +10,14 @@ import { DURS, Glyph, Kbd } from './bits';
 import { setGeometry } from './geoCache';
 import { drawPageSolfa } from '../engine/render';
 
-/** Which engraving engine draws the pages: the VexFlow one, or Solfa's own (`?engine=solfa` / localStorage). */
+/** Which engraving engine draws the pages: Solfa's own (default), or VexFlow (`?engine=vexflow` / localStorage fallback). */
 export function engineChoice(): 'vexflow' | 'solfa' {
   try {
     const q = new URLSearchParams(window.location.search).get('engine');
     const v = q ?? localStorage.getItem('solfa.engine');
-    return v === 'solfa' ? 'solfa' : 'vexflow';
+    return v === 'vexflow' ? 'vexflow' : 'solfa';
   } catch {
-    return 'vexflow';
+    return 'solfa';
   }
 }
 import { Popover } from './Popover';
