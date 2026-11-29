@@ -19,6 +19,13 @@ const QUALITY = /^(?:maj|min|dim|aug|sus|add|[mM]|[ø°º+Δ\-])?[a-z0-9ø°º+�
 
 /** A chord name as typed. Quality is kept nearly verbatim; accidentals are prettified. */
 export function parseChordName(text: string): ChordSym | null {
+  // bass-only continuation, `/Bb` — the harmony stays, only the bass moves
+  const slash = /^\/([A-Ga-g])(bb|𝄫|[#♯b♭x𝄪])?$/.exec(text.trim());
+  if (slash) {
+    const bassStep = STEPS.indexOf(slash[1].toUpperCase());
+    const bassAlter = slash[2] ? (ACC[slash[2]] ?? 0) : 0;
+    return { step: bassStep, alter: bassAlter, quality: '', bassStep, bassAlter, name: `/${STEPS[bassStep]}${pretty(bassAlter)}` };
+  }
   const m = /^([A-Ga-g])(bb|𝄫|[#♯b♭x𝄪])?([^/]*)(?:\/([A-Ga-g])(bb|𝄫|[#♯b♭x𝄪])?)?$/.exec(text.trim());
   if (!m) return null;
   const quality = (m[3] ?? '').trim().replace(/º/g, '°').replace(/∅/g, 'ø');

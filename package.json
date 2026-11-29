@@ -10,7 +10,7 @@
   "bugs": {
     "url": "https://github.com/delacannon/solfa/issues"
   },
-  "author": "\u00c0lvar Amat",
+  "author": "Àlvar Amat",
   "keywords": [
     "music-notation",
     "score-editor",
@@ -43,6 +43,7 @@
     "zustand": "^5.1.0"
   },
   "devDependencies": {
+    "@types/node": "^26.6.11",
     "@types/react": "^19.3.3",
     "@types/react-dom": "^19.3.0",
     "@vitejs/plugin-react": "^6.3.0",
