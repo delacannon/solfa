@@ -238,8 +238,16 @@ export function parseMusicXml(src: string): RawScore {
             const staff = (num(el, 'staff') ?? 1) - 1;
             const voice = str(el, 'voice') || '1';
             const lane = `${staff}:${voice}`;
-            const pe = kid(el, 'pitch');
+            const unp = kid(el, 'unpitched');
+            // unpitched notes keep their written staff position as the stored pitch
+            const pe = kid(el, 'pitch') ?? (unp && str(unp, 'display-step') ? unp : undefined);
             const read = (): Pitch => {
+              if (pe === unp)
+                return {
+                  step: Math.max(0, STEP_NAMES.indexOf(str(pe, 'display-step') as (typeof STEP_NAMES)[number])),
+                  alter: 0,
+                  octave: num(pe, 'display-octave') ?? 4,
+                };
               const p = concert(
                 { step: Math.max(0, STEP_NAMES.indexOf(str(pe, 'step') as (typeof STEP_NAMES)[number])), alter: Math.round(num(pe, 'alter') ?? 0), octave: num(pe, 'octave') ?? 4 },
                 transpose,

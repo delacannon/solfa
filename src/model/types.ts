@@ -256,6 +256,17 @@ export interface Instrument {
   transposedClef?: Clef;
   /** unpitched percussion: the General MIDI key it sounds as; written on the middle line */
   perc?: number;
+  /** percussion kit: several unpitched instruments on one 5-line staff */
+  kit?: KitItem[];
+}
+
+/** One instrument of a percussion kit: its staff position (0 = bottom line … 8 = top line) and head. */
+export interface KitItem {
+  name: string;
+  /** General MIDI drum key */
+  perc: number;
+  line: number;
+  head?: 'x' | 'normal';
 }
 
 export interface Player {

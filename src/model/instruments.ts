@@ -37,6 +37,20 @@ export const INSTRUMENTS: Instrument[] = [
   i('crash', 'Crash Cymbal', 'Cym.', 'Percussion', ['perc'], 'drum', undefined, undefined, 49),
   i('triangle', 'Triangle', 'Trgl.', 'Percussion', ['perc'], 'drum', undefined, undefined, 81),
   i('woodblock', 'Woodblock', 'W.B.', 'Percussion', ['perc'], 'drum', undefined, undefined, 76),
+  {
+    ...i('drumset', 'Drum Set', 'Dr.', 'Percussion', ['perc'], 'drum', undefined, undefined, 38),
+    // staff positions bottom-up: 0 = bottom line … 8 = top line
+    kit: [
+      { name: 'Bass Drum', perc: 36, line: 1 },
+      { name: 'Floor Tom', perc: 43, line: 3 },
+      { name: 'Snare', perc: 38, line: 4 },
+      { name: 'Mid Tom', perc: 47, line: 5 },
+      { name: 'High Tom', perc: 48, line: 6 },
+      { name: 'Ride', perc: 51, line: 7, head: 'x' },
+      { name: 'Hi-Hat', perc: 42, line: 8, head: 'x' },
+      { name: 'Crash', perc: 49, line: 9, head: 'x' },
+    ],
+  },
   i('xylophone', 'Xylophone', 'Xyl.', 'Percussion', ['treble'], 'mallet', 'xylophone', [12, 7]),
   i('marimba', 'Marimba', 'Mar.', 'Percussion', ['treble', 'bass'], 'mallet'),
   i('vibraphone', 'Vibraphone', 'Vib.', 'Percussion', ['treble'], 'mallet'),
@@ -54,3 +68,24 @@ export const INSTRUMENTS: Instrument[] = [
 const byId = new Map(INSTRUMENTS.map((x) => [x.id, x]));
 export const instrument = (id: string): Instrument => byId.get(id) ?? INSTRUMENTS[0];
 export const FAMILIES = [...new Set(INSTRUMENTS.map((x) => x.family))];
+
+/* ───────── percussion kits ───────── */
+
+import { diatonic } from './pitch';
+import type { KitItem, Pitch } from './types';
+
+/** Diatonic index of the perc staff's bottom line (E4 on treble positions). */
+const KIT_BASE = 30;
+
+/** The stored pitch that puts a kit item on its staff position. */
+export const kitPitch = (line: number): Pitch => ({ step: (KIT_BASE + line) % 7, alter: 0, octave: Math.floor((KIT_BASE + line) / 7) });
+
+/** The kit item a stored pitch names (nearest staff position). */
+export function kitItemOf(ins: Instrument, p: Pitch): KitItem | undefined {
+  if (!ins.kit?.length) return undefined;
+  const pos = diatonic(p) - KIT_BASE;
+  return [...ins.kit].sort((a, b) => Math.abs(a.line - pos) - Math.abs(b.line - pos))[0];
+}
+
+/** The GM drum key a stored pitch sounds as on this instrument (kit item, else the single perc key). */
+export const drumKey = (ins: Instrument, p: Pitch): number | undefined => (ins.kit ? kitItemOf(ins, p)?.perc : ins.perc);

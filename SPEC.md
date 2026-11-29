@@ -67,8 +67,17 @@ system/page casting-off, playback schedule.
       system-break continuation, played (ramps, sustain, trills), MusicXML both ways.
 - [x] Item properties: per-item overrides (stem, beam, tie/curve side, offsets, hidden), global or
       per layout; Properties panel, `F` flips, arrows nudge in Engrave mode.
-- [ ] Chord symbols as items, figured bass, playing techniques, cues, ornaments beyond trills,
-      lock-duration re-pitching, percussion kits (multi-instrument 5-line staves), ossia, divisi.
+- [x] Ornaments beyond trills: mordents, turns, single-note tremolos (lines popover `mord` `turn`
+      `trem1-3`), played and exchanged through MusicXML/MuseScore.
+- [x] Lock-duration re-pitching (`L` in note input: letters / MIDI change pitches, rhythm stays).
+- [x] Chord symbols as items (`Shift+Q`: `Dm7`, `G7/B`, `F♯ø`…), MusicXML harmony both ways.
+- [x] Playing techniques (`Shift+P`: pizz., arco, con sord.…), skyline-placed, coloured playback,
+      MusicXML direction words both ways.
+- [x] Figured bass (`Shift+G`: `6,4` `#6`…) under the bass staff, MusicXML figured-bass both ways.
+- [x] Cues (`Shift+U`, visual): another player's bar grace-size while the staff rests.
+- [x] Percussion kits: drum set on one 5-line staff (positions + x heads, letters snap to the
+      nearest kit line, GM drum keys in playback/MIDI, MusicXML unpitched both ways).
+- [ ] Ossia, divisi, section players.
 - [x] Page view: single column or two-page spreads (status bar toggle / palette), zoom auto-fits.
 - [ ] Galley (continuous) view.
 

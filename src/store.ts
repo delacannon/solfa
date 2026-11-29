@@ -13,7 +13,7 @@ import { blankProject, defaultOpts, demoProject, harmonyExampleProject, lullabyS
 import { accompany, type Pattern } from './model/accompany';
 import { generateMelody, type Form, type Span } from './model/melody';
 import { centre, itemLabel, parseProgression, voice as voiceChord, type Voicing } from './model/harmony';
-import { instrument } from './model/instruments';
+import { instrument, kitItemOf, kitPitch } from './model/instruments';
 import { clefCentre, diatonic, fromDiatonic, keyAlter, midiOf, nearest, spellInKey, transposeChromatic, transposeDiatonic } from './model/pitch';
 import { barAt, barLen, barMap, flowLength, tempoAtBar } from './model/time';
 import { baseClef, clefAt, plainClef, staffShift, toConcert, toWritten, writtenFifths } from './model/transpose';
@@ -617,8 +617,13 @@ export const cmd = {
     const before = [...track0.events].reverse().find((e) => e.pos <= c.pos && vOf(e) === v) ?? [...track0.events].reverse().find((e) => e.pos <= c.pos);
     // typed letters name written pitches: work on the staff as shown, store what sounds
     const ref = before ? toWritten(before.pitches[before.pitches.length - 1], view.shift, view.concert) : clefCentre(plainClef(view.clef));
-    const unpitched = staffInfo(s.project, c.staffKey).ins.perc !== undefined;
-    const pitch = unpitched ? { step: 6, alter: 0, octave: 4 } : toConcert(nearest(step, ref, s.acc ?? keyAlter(view.written, step)), view.shift, view.concert);
+    const insHere = staffInfo(s.project, c.staffKey).ins;
+    // a kit staff: the letter names a staff position, snapped to the nearest kit instrument's line
+    const pitch = insHere.kit?.length
+      ? kitPitch(kitItemOf(insHere, nearest(step, ref, 0))!.line)
+      : insHere.perc !== undefined
+        ? { step: 6, alter: 0, octave: 4 }
+        : toConcert(nearest(step, ref, s.acc ?? keyAlter(view.written, step)), view.shift, view.concert);
     if (s.repitch && !s.grace) {
       // lock-duration re-pitching: the letter replaces the pitches of the next note, rhythm untouched
       const target = track0.events.find((e) => vOf(e) === v && e.pos + e.dur > c.pos);

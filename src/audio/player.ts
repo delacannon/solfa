@@ -1,4 +1,4 @@
-import { instrument } from '../model/instruments';
+import { drumKey, instrument } from '../model/instruments';
 import { keyAlter, midiOf } from '../model/pitch';
 import { VEL, levelAt, pedalUntil, techniqueAt, trillAt } from '../model/expression';
 import { barAt, barMap, flowLength, playOrder, posAtSeconds, secondsAt } from '../model/time';
@@ -331,7 +331,8 @@ function start(project: Project, flow: Flow, fromPos: number, onPos: (pos: numbe
           // single-note tremolo: repeated attacks at the stroke value
           const secPerTick = len / (Math.min(ev.pos + ev.dur, seg.to) - s);
           const each = Math.max(0.05, secPerTick * val(8 * 2 ** (strokes - 1)));
-          for (let t = 0; t < len - 0.02; t += each) for (const p of ev.pitches) tone(when + t, Math.min(each * 1.05, len - t), midiOf(p), vel * (t ? 0.9 : 1), ins.sound, gain, ins.samples);
+          for (let t = 0; t < len - 0.02; t += each)
+            for (const p of ev.pitches) tone(when + t, Math.min(each * 1.05, len - t), drumKey(ins, p) ?? midiOf(p), vel * (t ? 0.9 : 1), ins.sound, gain, ins.samples);
         } else if ((orn === 'mordent' || orn === 'invMordent') && len > 0.2) {
           // main–neighbour–main; the neighbour below for a mordent, above when inverted
           const each = 0.07;
@@ -350,7 +351,7 @@ function start(project: Project, flow: Flow, fromPos: number, onPos: (pos: numbe
             const seq = orn === 'turn' ? [upKey(p), p, dnKey(p), p] : [dnKey(p), p, upKey(p), p];
             seq.forEach((n, i) => tone(when + t1 + i * q, q * 1.1, midiOf(n), vel * 0.85, ins.sound, gain, ins.samples));
           }
-        } else for (const p of ev.pitches) tone(when, len, midiOf(p), vel, ins.sound, gain, ins.samples);
+        } else for (const p of ev.pitches) tone(when, len, drumKey(ins, p) ?? midiOf(p), vel, ins.sound, gain, ins.samples);
         // grace notes: quick, lighter, squeezed in just ahead of the beat
         if (ev.graces?.length && ev.pos >= seg.from) {
           const each = Math.min(0.07, 0.2 / ev.graces.length);

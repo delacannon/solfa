@@ -206,7 +206,7 @@ export function toMusicXml(project: Project, flow: Flow): string {
               const slurs = k === 0 ? marksOf(ev.id, t.first, !t.tieNext) : '';
               const marks = `${tied}${slurs}${k === 0 ? bracket : ''}${art ? `<articulations>${art}</articulations>` : ''}${ferm}${ornXml}`;
               const lyric = ev.lyric && t.first && k === 0 ? `<lyric><syllabic>single</syllabic><text>${esc(ev.lyric)}</text></lyric>` : '';
-              x.push(`<note>${k ? '<chord/>' : ''}${pitchXml(p)}${tail}${ties}${voice}${kind}${staff}${marks ? `<notations>${marks}</notations>` : ''}${lyric}</note>`);
+              x.push(`<note>${k ? '<chord/>' : ''}${pitchXml(p, ins.perc !== undefined)}${tail}${ties}${voice}${kind}${staff}${marks ? `<notations>${marks}</notations>` : ''}${lyric}</note>`);
             });
           });
           // lines that end on the barline
@@ -254,4 +254,7 @@ function directions(spans: Spanner[], barStart: number, barEnd: number, staff: n
   return out.sort((a, b) => a.pos - b.pos);
 }
 
-const pitchXml = (p: Pitch) => `<pitch><step>${STEP_NAMES[p.step]}</step>${p.alter ? `<alter>${p.alter}</alter>` : ''}<octave>${p.octave}</octave></pitch>`;
+const pitchXml = (p: Pitch, unpitched = false) =>
+  unpitched
+    ? `<unpitched><display-step>${STEP_NAMES[p.step]}</display-step><display-octave>${p.octave}</display-octave></unpitched>`
+    : `<pitch><step>${STEP_NAMES[p.step]}</step>${p.alter ? `<alter>${p.alter}</alter>` : ''}<octave>${p.octave}</octave></pitch>`;

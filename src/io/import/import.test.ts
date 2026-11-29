@@ -445,6 +445,29 @@ describe('re-pitch mode', () => {
   });
 });
 
+describe('percussion kits', () => {
+  it('snaps stored pitches to kit items and round-trips positions through MusicXML', async () => {
+    const { instrument, kitItemOf, kitPitch } = await import('../../model/instruments');
+    const kit = instrument('drumset');
+    expect(kitItemOf(kit, kitPitch(4))?.name).toBe('Snare');
+    expect(kitItemOf(kit, kitPitch(8))?.name).toBe('Hi-Hat');
+    const src = demoProject();
+    src.players[0].instrumentId = 'drumset';
+    const f = src.flows[0];
+    const t = f.tracks[`${src.players[0].id}:0`];
+    t.events = [
+      { id: 'k1', pos: 0, dur: TPQ, pitches: [kitPitch(1)] },
+      { id: 'k2', pos: TPQ, dur: TPQ, pitches: [kitPitch(4)] },
+      { id: 'k3', pos: 2 * TPQ, dur: TPQ, pitches: [kitPitch(8)] },
+    ];
+    t.spanners = [];
+    const { project } = buildProject(parseMusicXml(toMusicXml(src, f)));
+    const back = project.flows[0].tracks[`${project.players[0].id}:0`];
+    const lines = back.events.slice(0, 3).map((e) => e.pitches[0].octave * 7 + e.pitches[0].step - 30);
+    expect(lines).toEqual([1, 4, 8]);
+  });
+});
+
 describe('cues', () => {
   it('covers the bar at the spot and empty text removes it', async () => {
     const { useStore, cmd } = await import('../../store');

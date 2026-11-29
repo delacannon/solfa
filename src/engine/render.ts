@@ -3,6 +3,7 @@
  * same `Geometry` out, so the UI (selection, caret, playhead, menus) cannot tell the difference.
  */
 import { tremStrokes } from '../model/ornaments';
+import { kitItemOf } from '../model/instruments';
 import { propReader } from '../model/props';
 import { keyAlter, sortPitches } from '../model/pitch';
 import { ottavaAt } from '../model/spanners';
@@ -354,9 +355,10 @@ export function drawPageSolfa(plan: Plan, project: Project, pageIdx: number, hos
             const w = toWritten(p, shifts[si], info.fifths);
             return { ...w, octave: w.octave - ott, src: p };
           });
-          // unpitched percussion sits on the middle line, whatever was stored
-          const ys = r.ins.perc !== undefined ? written.map(() => dTop + 20) : written.map((w) => dTop + yOf(dClef, w));
-          const up = own.stem ? own.stem === 'up' : multi ? tok.voice % 2 === 0 : (ys[0] + ys[ys.length - 1]) / 2 > dTop + 20;
+          // unpitched percussion sits on the middle line — unless a kit maps staff positions
+          const ys =
+            r.ins.perc !== undefined && !r.ins.kit ? written.map(() => dTop + 20) : written.map((w) => dTop + yOf(dClef, w));
+          const up = own.stem ? own.stem === 'up' : multi ? tok.voice % 2 === 0 : r.ins.kit ? true : (ys[0] + ys[ys.length - 1]) / 2 > dTop + 20;
           const headG = HEAD_FOR(tok.base);
           const headW = gw(headG);
 
@@ -365,9 +367,9 @@ export function drawPageSolfa(plan: Plan, project: Project, pageIdx: number, hos
           const sorted = [...heads].sort((a, b) => (up ? b.y - a.y : a.y - b.y));
           for (let i = 1; i < sorted.length; i++) if (Math.abs(sorted[i].y - sorted[i - 1].y) <= 5 && !sorted[i - 1].flip) sorted[i].flip = true;
 
-          /* accidentals: compare with the running state */
+          /* accidentals: compare with the running state (never on unpitched staves) */
           const accs: { g: string; y: number }[] = [];
-          for (const h of heads) {
+          for (const h of r.ins.perc !== undefined ? [] : heads) {
             const w = h.p;
             const id = `${w.step}/${w.octave}`;
             const cur = state.has(id) ? state.get(id)! : keyAlterOf(w.step);
@@ -406,7 +408,8 @@ export function drawPageSolfa(plan: Plan, project: Project, pageIdx: number, hos
           if (own.hidden) g.setAttribute('opacity', '0');
           for (const h of heads) {
             const hx = x + (h.flip ? (up ? headW - RULE.stem : -(headW - RULE.stem)) : 0);
-            glyph(g, hx, h.y, headG);
+            const kitHead = r.ins.kit ? kitItemOf(r.ins, h.p)?.head : undefined;
+            glyph(g, hx, h.y, kitHead === 'x' ? '' : headG);
           }
           /* dots */
           const dotX = x + headW + (heads.some((h) => h.flip && up) ? headW : 0) + 3;
@@ -726,7 +729,9 @@ export function drawPageSolfa(plan: Plan, project: Project, pageIdx: number, hos
       /* tempo & bar number */
       const tempo = flow.tempos.find((t) => t.bar === info.index);
       if (tempo) {
-        const t = txt(svg, bar.first ? bar.x + 4 : noteX - 6, sys.y - (flow.harmony?.length ? 48 : 26), '', 't-tempo');
+        const tx0 = bar.first ? bar.x + 4 : noteX - 6;
+        const tempoY = Math.min(sys.y - (flow.harmony?.length ? 48 : 26), shelves[0].aboveAt(tx0, tx0 + 150) - 8);
+        const t = txt(svg, tx0, tempoY, '', 't-tempo');
         const add = (s: string, cls: string) => {
           const ts = document.createElementNS(NS, 'tspan');
           ts.setAttribute('class', cls);
@@ -736,9 +741,7 @@ export function drawPageSolfa(plan: Plan, project: Project, pageIdx: number, hos
         if (tempo.text) add(`${tempo.text}  `, 't-tempo-word');
         add('', 't-tempo-note');
         add(` = ${tempo.bpm}`, 't-tempo-num');
-        const tx = bar.first ? bar.x + 4 : noteX - 6;
-        const ty = sys.y - (flow.harmony?.length ? 48 : 26);
-        shelves[0].add(tx, tx + (tempo.text?.length ?? 0) * 9 + 70, ty - 14, ty + 4);
+        shelves[0].add(tx0, tx0 + (tempo.text?.length ?? 0) * 9 + 70, tempoY - 14, tempoY + 4);
       }
       if (bar.first && info.index > 0 && plan.barNumbers) txt(svg, bar.x + 16, sys.y - 16, String(info.number), 't-barno');
     });
