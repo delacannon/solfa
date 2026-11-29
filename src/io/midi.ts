@@ -1,7 +1,10 @@
 import { instrument } from '../model/instruments';
 import { midiOf } from '../model/pitch';
 import { barMap } from '../model/time';
-import type { Flow, Project, Sound } from '../model/types';
+import { TPQ, type Flow, type Project, type Sound } from '../model/types';
+
+/** Ticks per quarter written to the file (MIDI cannot hold the notation grid exactly). */
+const DIVISION = 960;
 
 const PROGRAM: Record<Sound, number> = { piano: 0, strings: 48, wind: 73, brass: 60, pluck: 24, voice: 52, mallet: 12 };
 
@@ -13,13 +16,15 @@ const varlen = (n: number) => {
 const u32 = (n: number) => [(n >>> 24) & 255, (n >>> 16) & 255, (n >>> 8) & 255, n & 255];
 const str = (s: string) => [...s].map((c) => c.charCodeAt(0) & 0x7f);
 
-function chunk(events: { t: number; d: number[] }[]): number[] {
-  events.sort((a, b) => a.t - b.t);
+/** `t` in notation ticks; a note-off lands one file tick early so it never overlaps the next note-on. */
+function chunk(events: { t: number; d: number[]; off?: boolean }[]): number[] {
+  const at = (e: { t: number; off?: boolean }) => Math.max(0, Math.round((e.t * DIVISION) / TPQ) - (e.off ? 1 : 0));
+  const timed = events.map((e) => ({ ...e, mt: at(e) })).sort((a, b) => a.mt - b.mt);
   const body: number[] = [];
   let last = 0;
-  for (const e of events) {
-    body.push(...varlen(Math.round(e.t - last)), ...e.d);
-    last = e.t;
+  for (const e of timed) {
+    body.push(...varlen(e.mt - last), ...e.d);
+    last = e.mt;
   }
   body.push(0, 0xff, 0x2f, 0);
   return [...str('MTrk'), ...u32(body.length), ...body];
@@ -45,7 +50,7 @@ export function toMidi(project: Project, flow: Flow): Uint8Array {
     ins.staves.forEach((_, si) => {
       const tr = flow.tracks[`${pl.id}:${si}`];
       const name = str(pl.name);
-      const ev: { t: number; d: number[] }[] = [
+      const ev: { t: number; d: number[]; off?: boolean }[] = [
         { t: 0, d: [0xff, 0x03, name.length, ...name] },
         { t: 0, d: [0xc0 | channel, PROGRAM[ins.sound]] },
       ];
@@ -53,10 +58,10 @@ export function toMidi(project: Project, flow: Flow): Uint8Array {
         for (const p of e.pitches) {
           const m = Math.max(0, Math.min(127, midiOf(p)));
           ev.push({ t: e.pos, d: [0x90 | channel, m, 84] });
-          ev.push({ t: e.pos + e.dur - 1, d: [0x80 | channel, m, 0] });
+          ev.push({ t: e.pos + e.dur, d: [0x80 | channel, m, 0], off: true });
         }
       tracks.push(chunk(ev));
     });
   });
-  return new Uint8Array([...str('MThd'), ...u32(6), 0, 1, 0, tracks.length, 0, 96, ...tracks.flat()]);
+  return new Uint8Array([...str('MThd'), ...u32(6), 0, 1, 0, tracks.length, DIVISION >> 8, DIVISION & 255, ...tracks.flat()]);
 }

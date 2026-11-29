@@ -16,6 +16,9 @@ interface Spec {
   stay?: boolean;
 }
 
+/** The usual other number of a tuplet: a duplet takes three, everything else the power of two below it. */
+const defaultNormal = (actual: number) => (actual === 2 || actual === 4 ? 3 : 2 ** Math.floor(Math.log2(actual - 1)));
+
 const SPECS: Record<PopKind, Spec> = {
   dynamics: {
     title: 'Dynamic',
@@ -76,6 +79,25 @@ const SPECS: Record<PopKind, Spec> = {
       if (!m || +m[1] === 0) return false;
       cmd.addBars(+m[1]);
       return true;
+    },
+  },
+  tuplet: {
+    title: 'Tuplet',
+    icon: '\ue883',
+    placeholder: '3',
+    hint: 'n or n:m — 3 · 5:4 · 7:4 · 6:4 · nests inside another tuplet',
+    chips: ['3', '5', '6', '7', '2:3', '9:8'],
+    apply: (t) => {
+      const m = /^(\d{1,2})(?:\s*:\s*(\d{1,2}))?$/.exec(t);
+      if (!m) return false;
+      const actual = +m[1];
+      return cmd.tuplet(actual, m[2] ? +m[2] : defaultNormal(actual));
+    },
+    describe: (t) => {
+      const m = /^(\d{1,2})(?:\s*:\s*(\d{1,2}))?$/.exec(t);
+      if (!m) return null;
+      const n = m[2] ? +m[2] : defaultNormal(+m[1]);
+      return `${m[1]} notes in the time of ${n} of the armed value`;
     },
   },
   lyrics: {

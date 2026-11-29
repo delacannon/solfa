@@ -1,11 +1,13 @@
 import { notateStaff, type Token } from '../engine/notate';
 import { instrument } from '../model/instruments';
 import { STEP_NAMES, sortPitches } from '../model/pitch';
-import { barMap } from '../model/time';
+import { barMap, gcd } from '../model/time';
 import { clefAt } from '../model/transpose';
-import { VOICES, type Clef, type Flow, type Pitch, type Project } from '../model/types';
+import { TPQ, VOICES, val, type Clef, type Flow, type Pitch, type Project, type Tuplet } from '../model/types';
 
-const TYPE: Record<number, string> = { 384: 'whole', 192: 'half', 96: 'quarter', 48: 'eighth', 24: '16th', 12: '32nd' };
+const TYPE: Record<number, string> = Object.fromEntries(
+  ([[1, 'whole'], [2, 'half'], [4, 'quarter'], [8, 'eighth'], [16, '16th'], [32, '32nd'], [64, '64th'], [128, '128th']] as const).map(([n, name]) => [val(n), name]),
+);
 const CLEF: Record<Clef, [string, number]> = { treble: ['G', 2], bass: ['F', 4], alto: ['C', 3], tenor: ['C', 4], treble8vb: ['G', 2] };
 const clefXml = (c: Clef, n: number) =>
   `<clef number="${n}"><sign>${CLEF[c][0]}</sign><line>${CLEF[c][1]}</line>${c === 'treble8vb' ? '<clef-octave-change>-1</clef-octave-change>' : ''}</clef>`;
@@ -14,6 +16,13 @@ const esc = (s: string) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replac
 /** MusicXML 4.0 partwise export of one flow. */
 export function toMusicXml(project: Project, flow: Flow): string {
   const bars = barMap(flow);
+  // divisions: the coarsest grid every notated value of the flow lands on
+  let unit = TPQ;
+  for (const pl of project.players)
+    instrument(pl.instrumentId).staves.forEach((_, si) => {
+      for (const b of bars) for (const t of notateStaff(flow.tracks[`${pl.id}:${si}`], b.start, b.len, b.meter, b.lead)) unit = gcd(unit, t.dur);
+    });
+  const ticks = (n: number) => Math.round(n / unit);
   const x: string[] = [
     '<?xml version="1.0" encoding="UTF-8"?>',
     '<!DOCTYPE score-partwise PUBLIC "-//Recordare//DTD MusicXML 4.0 Partwise//EN" "http://www.musicxml.org/dtds/partwise.dtd">',
@@ -38,7 +47,7 @@ export function toMusicXml(project: Project, flow: Flow): string {
       const clefChange = b.index > 0 && ins.staves.some((c, i) => clefNow[i] !== clefAt(flow.tracks[`${pl.id}:${i}`], b.index - 1, c));
       if (b.index === 0 || b.meterChange || b.keyChange || clefChange) {
         x.push('<attributes>');
-        if (b.index === 0) x.push('<divisions>96</divisions>');
+        if (b.index === 0) x.push(`<divisions>${TPQ / unit}</divisions>`);
         if (b.index === 0 || b.keyChange) x.push(`<key><fifths>${b.fifths}</fifths></key>`);
         if (b.meterChange) x.push(`<time><beats>${b.meter.num}</beats><beat-type>${b.meter.den}</beat-type></time>`);
         if (b.index === 0) {
@@ -63,7 +72,7 @@ export function toMusicXml(project: Project, flow: Flow): string {
         for (const v of voices) {
           const toks = all.filter((t) => t.voice === v);
           const voice = `<voice>${si * VOICES + v + 1}</voice>`;
-          if (cursor > 0) x.push(`<backup><duration>${cursor}</duration></backup>`);
+          if (cursor > 0) x.push(`<backup><duration>${ticks(cursor)}</duration></backup>`);
           cursor = 0;
           toks.forEach((t: Token, ti) => {
             if (v === voices[0])
@@ -71,13 +80,22 @@ export function toMusicXml(project: Project, flow: Flow): string {
                 if (d.pos >= t.pos && d.pos < t.pos + t.dur)
                   x.push(`<direction placement="below"><direction-type><dynamics><${d.text}/></dynamics></direction-type><staff>${si + 1}</staff></direction>`);
             cursor += t.dur;
-            const tail = `<duration>${t.dur}</duration>`;
-            const tp = t.tuplet ? tuplets.get(t.tuplet) : undefined;
-            const mod = tp ? `<time-modification><actual-notes>${tp.actual}</actual-notes><normal-notes>${tp.normal}</normal-notes></time-modification>` : '';
-            const kind = t.fullBar ? '' : `<type>${TYPE[t.base]}</type>${t.dots ? '<dot/>' : ''}${mod}`;
-            const bracket = !tp
-              ? ''
-              : `${toks[ti - 1]?.tuplet !== t.tuplet ? '<tuplet type="start" bracket="yes"/>' : ''}${toks[ti + 1]?.tuplet !== t.tuplet ? '<tuplet type="stop"/>' : ''}`;
+            const tail = `<duration>${ticks(t.dur)}</duration>`;
+            // nested tuplets: the note's time modification is the product of every level
+            const chain = (t.tuplets ?? (t.tuplet ? [t.tuplet] : [])).map((id) => tuplets.get(id)).filter((x): x is Tuplet => !!x);
+            const actual = chain.reduce((a, x) => a * x.actual, 1);
+            const normal = chain.reduce((a, x) => a * x.normal, 1);
+            const mod = chain.length ? `<time-modification><actual-notes>${actual}</actual-notes><normal-notes>${normal}</normal-notes></time-modification>` : '';
+            const kind = t.fullBar ? '' : `<type>${TYPE[t.base]}</type>${'<dot/>'.repeat(t.dots)}${mod}`;
+            const levels = (tk: Token | undefined) => tk?.tuplets ?? (tk?.tuplet ? [tk.tuplet] : []);
+            const bracket = chain
+              .map((tp, lv) => {
+                const num = `<tuplet-actual><tuplet-number>${tp.actual}</tuplet-number></tuplet-actual><tuplet-normal><tuplet-number>${tp.normal}</tuplet-number></tuplet-normal>`;
+                const start = levels(toks[ti - 1])[lv] !== tp.id ? `<tuplet type="start" number="${lv + 1}" bracket="yes">${num}</tuplet>` : '';
+                const stop = levels(toks[ti + 1])[lv] !== tp.id ? `<tuplet type="stop" number="${lv + 1}"/>` : '';
+                return start + stop;
+              })
+              .join('');
             const ev = t.evId ? evs.get(t.evId) : undefined;
             if (!ev) {
               x.push(`<note><rest${t.fullBar ? ' measure="yes"' : ''}/>${tail}${voice}${kind}${staff}${bracket ? `<notations>${bracket}</notations>` : ''}</note>`);

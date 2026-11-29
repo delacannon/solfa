@@ -1,8 +1,17 @@
-/** Ticks per quarter note. 32nd = 12. */
-export const TPQ = 96;
+/**
+ * Ticks per quarter note: 2⁵·3²·5·7·11. Every value from the whole note to the 128th, every tuplet
+ * built from 3, 5, 7 and 11 and two levels of nesting land on whole ticks, so time stays exact integers.
+ */
+export const TPQ = 110880;
 export const WHOLE = TPQ * 4;
-/** Smallest rhythmic grid supported (32nd). */
-export const GRID = 12;
+/** Ticks of a note value: `val(4)` = quarter, `val(8)` = eighth … `val(128)`. */
+export const val = (n: number) => WHOLE / n;
+/** A plain (undotted, untupled) note value: whole, half … 128th. */
+export const isPlainValue = (d: number) => d > 0 && Number.isInteger(WHOLE / d) && Number.isInteger(Math.log2(WHOLE / d));
+/** Smallest value that can be entered or notated (128th). */
+export const GRID = val(128);
+/** Ticks per quarter of the first file format (version 1). */
+export const TPQ_V1 = 96;
 
 /** step: 0 = C … 6 = B. alter: semitone offset (-2..2). octave: scientific (C4 = middle C). */
 export interface Pitch {
@@ -31,7 +40,8 @@ export const VOICES = 4;
 
 /**
  * A tuplet region: `actual` notes in the time of `normal`. Events inside keep real ticks
- * (a triplet eighth is 32); notation scales them back up by actual / normal.
+ * (a triplet eighth is ⅓ of a quarter); notation scales them back up by actual / normal.
+ * A region inside another region of the same voice is a nested tuplet.
  */
 export interface Tuplet {
   id: string;
@@ -187,7 +197,7 @@ export interface Layout {
 
 export interface Project {
   format: 'solfa';
-  version: 1;
+  version: 2;
   title: string;
   subtitle: string;
   composer: string;

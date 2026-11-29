@@ -1,4 +1,5 @@
 import { useState, type ButtonHTMLAttributes, type CSSProperties, type ReactNode } from 'react';
+import { TPQ, val } from '../model/types';
 
 /** A SMuFL glyph from the music font, optically centred in a square. */
 export function Glyph({ code, size = 26, dy = 0, scale = 1 }: { code: string; size?: number; dy?: number; scale?: number }) {
@@ -12,12 +13,14 @@ export function Glyph({ code, size = 26, dy = 0, scale = 1 }: { code: string; si
 }
 
 export const G = {
-  d12: '',
-  d24: '',
-  d48: '',
-  d96: '',
-  d192: '',
-  d384: '',
+  n128: '',
+  n64: '',
+  n32: '',
+  n16: '',
+  n8: '',
+  n4: '',
+  n2: '',
+  n1: '',
   dot: '',
   rest: '',
   flat: '',
@@ -34,12 +37,14 @@ export const G = {
 } as const;
 
 export const DURS: { base: number; name: string; key: string; glyph: string; dy: number }[] = [
-  { base: 12, name: '32nd', key: '3', glyph: G.d12, dy: 9 },
-  { base: 24, name: '16th', key: '4', glyph: G.d24, dy: 9 },
-  { base: 48, name: 'Eighth', key: '5', glyph: G.d48, dy: 9 },
-  { base: 96, name: 'Quarter', key: '6', glyph: G.d96, dy: 9 },
-  { base: 192, name: 'Half', key: '7', glyph: G.d192, dy: 9 },
-  { base: 384, name: 'Whole', key: '8', glyph: G.d384, dy: 0 },
+  { base: val(128), name: '128th', key: '1', glyph: G.n128, dy: 9 },
+  { base: val(64), name: '64th', key: '2', glyph: G.n64, dy: 9 },
+  { base: val(32), name: '32nd', key: '3', glyph: G.n32, dy: 9 },
+  { base: val(16), name: '16th', key: '4', glyph: G.n16, dy: 9 },
+  { base: val(8), name: 'Eighth', key: '5', glyph: G.n8, dy: 9 },
+  { base: val(4), name: 'Quarter', key: '6', glyph: G.n4, dy: 9 },
+  { base: val(2), name: 'Half', key: '7', glyph: G.n2, dy: 9 },
+  { base: val(1), name: 'Whole', key: '8', glyph: G.n1, dy: 0 },
 ];
 
 export function durName(d: number): string {
@@ -47,7 +52,7 @@ export function durName(d: number): string {
   if (hit) return hit.name.toLowerCase();
   const dotted = DURS.find((x) => x.base * 1.5 === d);
   if (dotted) return `dotted ${dotted.name.toLowerCase()}`;
-  return `${+(d / 96).toFixed(2)} beats`;
+  return `${+(d / TPQ).toFixed(2)} beats`;
 }
 
 export function Kbd({ children }: { children: ReactNode }) {

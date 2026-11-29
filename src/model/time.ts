@@ -1,4 +1,4 @@
-import { WHOLE, type Flow } from './types';
+import { TPQ, WHOLE, type Flow } from './types';
 
 export interface Meter {
   num: number;
@@ -19,6 +19,8 @@ export interface BarInfo {
   /** number printed for this bar: a pickup bar is 0, the bar after it 1 */
   number: number;
 }
+
+export const gcd = (a: number, b: number): number => (b ? gcd(b, a % b) : Math.abs(a));
 
 export const barLen = (m: Meter) => (WHOLE / m.den) * m.num;
 
@@ -78,7 +80,7 @@ export function secondsAt(flow: Flow, bars: BarInfo[], pos: number): number {
   for (const b of bars) {
     if (b.start >= pos) break;
     const span = Math.min(pos, b.start + b.len) - b.start;
-    t += (span / 96) * (60 / tempoAtBar(flow, b.index));
+    t += (span / TPQ) * (60 / tempoAtBar(flow, b.index));
   }
   return t;
 }
@@ -86,7 +88,7 @@ export function secondsAt(flow: Flow, bars: BarInfo[], pos: number): number {
 export function posAtSeconds(flow: Flow, bars: BarInfo[], sec: number): number {
   let t = 0;
   for (const b of bars) {
-    const spt = 60 / tempoAtBar(flow, b.index) / 96;
+    const spt = 60 / tempoAtBar(flow, b.index) / TPQ;
     const d = b.len * spt;
     if (t + d > sec) return b.start + (sec - t) / spt;
     t += d;

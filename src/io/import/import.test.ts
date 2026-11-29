@@ -4,7 +4,12 @@ import { demoProject, harmonyExampleProject, twoPagePianoProject } from '../../m
 import { barMap, flowLength, playOrder } from '../../model/time';
 import { instrument } from '../../model/instruments';
 import { midiOf } from '../../model/pitch';
-import type { Flow, Project } from '../../model/types';
+import { TPQ, TPQ_V1, type Flow, type Project } from '../../model/types';
+
+/** Expected ticks below are written in quarters of 96 and scaled to the real grid. */
+const K = TPQ / TPQ_V1;
+const u = (n: number) => n / K;
+const T = (n: number) => n * K;
 import { toMidi } from '../midi';
 import { toMusicXml } from '../musicxml';
 import { clefAt, staffShift, toConcert, toWritten, writtenFifths } from '../../model/transpose';
@@ -21,8 +26,8 @@ function content(p: Project, f: Flow) {
       const t = f.tracks[`${pl.id}:${si}`];
       const at = new Map(t.events.map((e) => [e.id, e.pos]));
       return {
-        events: t.events.map((e) => [e.pos, e.dur, e.pitches.map((x) => `${x.step}/${x.alter}/${x.octave}`).sort(), e.artics ?? [], e.lyric ?? '']),
-        dynamics: t.dynamics.map((d) => [d.pos, d.text]).sort(),
+        events: t.events.map((e) => [u(e.pos), u(e.dur), e.pitches.map((x) => `${x.step}/${x.alter}/${x.octave}`).sort(), e.artics ?? [], e.lyric ?? '']),
+        dynamics: t.dynamics.map((d) => [u(d.pos), d.text]).sort(),
         slurs: t.slurs.map((s) => [at.get(s.from), at.get(s.to)]).sort(),
       };
     }),
@@ -55,7 +60,7 @@ describe('MusicXML import', () => {
   it('reads a short first measure as a pickup bar and scales divisions', () => {
     const { project } = buildProject(parseMusicXml(wrap(note('G', 4, 2))));
     const [ev] = Object.values(project.flows[0].tracks)[0].events;
-    expect([ev.pos, ev.dur, project.flows[0].pickup]).toEqual([0, 96, 96]);
+    expect([ev.pos, ev.dur, project.flows[0].pickup!].map(u)).toEqual([0, 96, 96]);
     expect(project.flows[0].meters).toEqual([{ bar: 0, num: 3, den: 4 }]);
     expect(project.players[0].instrumentId).toBe('clarinet');
   });
@@ -66,7 +71,7 @@ describe('MusicXML import', () => {
       note('C', 4, 2, '<tie type="stop"/>') + note('E', 4, 2, '<chord/><tie type="stop"/>') + note('D', 4, 2);
     const { project } = buildProject(parseMusicXml(wrap(body)));
     const evs = Object.values(project.flows[0].tracks)[0].events;
-    expect(evs.map((e) => [e.pos, e.dur, e.pitches.map(midiOf)])).toEqual([
+    expect(evs.map((e) => [u(e.pos), u(e.dur), e.pitches.map(midiOf)])).toEqual([
       [0, 192, [60, 64]],
       [192, 96, [62]],
     ]);
@@ -85,7 +90,7 @@ describe('MusicXML import', () => {
       '<backup><duration>6</duration></backup>' + note('C', 4, 6, '<voice>2</voice>');
     const { project, notes } = buildProject(parseMusicXml(wrap(body)));
     const evs = Object.values(project.flows[0].tracks)[0].events;
-    expect(evs.map((e) => [e.voice ?? 0, e.pos, e.dur, e.pitches.map(midiOf)])).toEqual([
+    expect(evs.map((e) => [e.voice ?? 0, u(e.pos), u(e.dur), e.pitches.map(midiOf)])).toEqual([
       [0, 0, 96, [67]],
       [1, 0, 288, [60]],
       [0, 96, 96, [69]],
@@ -103,8 +108,8 @@ describe('MusicXML import', () => {
     const { project, notes } = buildProject(parseMusicXml(wrap(body, attrs).replace('<duration>6</duration></note></measure></part>', '<duration>12</duration></note></measure></part>')));
     const t = Object.values(project.flows[0].tracks)[0];
     expect(notes).toEqual([]);
-    expect(t.tuplets?.map((x) => [x.pos, x.span, x.voice, x.actual, x.normal])).toEqual([[0, 96, 0, 3, 2]]);
-    expect(t.events.map((e) => [e.pos, e.dur, e.pitches.map(midiOf), e.graces?.map((g) => g.map(midiOf))])).toEqual([
+    expect(t.tuplets?.map((x) => [u(x.pos), u(x.span), x.voice, x.actual, x.normal])).toEqual([[0, 96, 0, 3, 2]]);
+    expect(t.events.map((e) => [u(e.pos), u(e.dur), e.pitches.map(midiOf), e.graces?.map((g) => g.map(midiOf))])).toEqual([
       [0, 32, [72], undefined],
       [32, 32, [74], undefined],
       [64, 32, [76], undefined],
@@ -117,20 +122,54 @@ describe('MusicXML import', () => {
     const f = src.flows[0];
     const t = f.tracks[`${src.players[0].id}:0`];
     t.events = [
-      { id: 'a', pos: 0, dur: 32, pitches: [{ step: 0, alter: 0, octave: 5 }] },
-      { id: 'b', pos: 32, dur: 64, pitches: [{ step: 1, alter: 0, octave: 5 }] },
-      { id: 'c', pos: 96, dur: 96, pitches: [{ step: 2, alter: 0, octave: 5 }], graces: [[{ step: 3, alter: 1, octave: 5 }]] },
-      { id: 'd', pos: 0, dur: 384, pitches: [{ step: 0, alter: 0, octave: 4 }], voice: 1 },
+      { id: 'a', pos: 0, dur: T(32), pitches: [{ step: 0, alter: 0, octave: 5 }] },
+      { id: 'b', pos: T(32), dur: T(64), pitches: [{ step: 1, alter: 0, octave: 5 }] },
+      { id: 'c', pos: T(96), dur: T(96), pitches: [{ step: 2, alter: 0, octave: 5 }], graces: [[{ step: 3, alter: 1, octave: 5 }]] },
+      { id: 'd', pos: 0, dur: T(384), pitches: [{ step: 0, alter: 0, octave: 4 }], voice: 1 },
     ];
-    t.tuplets = [{ id: 't', pos: 0, span: 96, voice: 0, actual: 3, normal: 2 }];
+    t.tuplets = [{ id: 't', pos: 0, span: T(96), voice: 0, actual: 3, normal: 2 }];
     t.slurs = [];
     t.dynamics = [];
     const { project, notes } = buildProject(parseMusicXml(toMusicXml(src, f)));
     const back = project.flows[0].tracks[`${project.players[0].id}:0`];
-    const shape = (x: typeof t) => x.events.map((e) => [e.voice ?? 0, e.pos, e.dur, e.pitches.map(midiOf), e.graces?.map((g) => g.map(midiOf))]).sort();
+    const shape = (x: typeof t) => x.events.map((e) => [e.voice ?? 0, u(e.pos), u(e.dur), e.pitches.map(midiOf), e.graces?.map((g) => g.map(midiOf))]).sort();
     expect(notes).toEqual([]);
     expect(shape(back)).toEqual(shape(t));
-    expect(back.tuplets?.map((x) => [x.pos, x.span, x.voice])).toEqual([[0, 96, 0]]);
+    expect(back.tuplets?.map((x) => [u(x.pos), u(x.span), x.voice])).toEqual([[0, 96, 0]]);
+  });
+
+  it('round-trips quintuplets, septuplets and nested tuplets exactly', () => {
+    const src = demoProject();
+    const f = src.flows[0];
+    const t = f.tracks[`${src.players[0].id}:0`];
+    const q = TPQ;
+    const C = (i: number) => [{ step: i % 7, alter: 0, octave: 5 }];
+    const unit = (2 * q) / 5;
+    const trip = (2 * unit) / 3;
+    t.events = [
+      // bar 1: five sixteenths in a quarter, then seven eighths over a half (after a quarter)
+      ...[0, 1, 2, 3, 4].map((i) => ({ id: `q${i}`, pos: (i * q) / 5, dur: q / 5, pitches: C(i) })),
+      ...Array.from({ length: 7 }, (_, i) => ({ id: `s${i}`, pos: 2 * q + (i * 2 * q) / 7, dur: (2 * q) / 7, pitches: C(i) })),
+      // bar 2: a quintuplet of eighths over a half whose first two eighths are a triplet
+      ...[0, 1, 2].map((i) => ({ id: `t${i}`, pos: 4 * q + i * trip, dur: trip, pitches: C(i) })),
+      ...[2, 3, 4].map((i) => ({ id: `u${i}`, pos: 4 * q + i * unit, dur: unit, pitches: C(i) })),
+    ];
+    t.tuplets = [
+      { id: 'a', pos: 0, span: q, voice: 0, actual: 5, normal: 4 },
+      { id: 'b', pos: 2 * q, span: 2 * q, voice: 0, actual: 7, normal: 4 },
+      { id: 'c', pos: 4 * q, span: 2 * q, voice: 0, actual: 5, normal: 4 },
+      { id: 'd', pos: 4 * q, span: 2 * unit, voice: 0, actual: 3, normal: 2 },
+    ];
+    t.slurs = [];
+    t.dynamics = [];
+    const xml = toMusicXml(src, f);
+    expect(xml).toContain('<actual-notes>15</actual-notes><normal-notes>8</normal-notes>');
+    const { project, notes } = buildProject(parseMusicXml(xml));
+    const back = project.flows[0].tracks[`${project.players[0].id}:0`];
+    expect(notes).toEqual([]);
+    expect(back.events.map((e) => [e.pos, e.dur])).toEqual(t.events.map((e) => [e.pos, e.dur]));
+    const shape = (x: typeof t) => (x.tuplets ?? []).map((r) => [r.pos, r.span, r.actual, r.normal]).sort((a, b) => a[0] - b[0] || b[1] - a[1]);
+    expect(shape(back)).toEqual(shape(t));
   });
 
   it('rejects files that are not scores', async () => {
@@ -167,9 +206,9 @@ describe('MuseScore import', () => {
     expect([f.bars, f.meters, f.keys, f.tempos]).toEqual([2, [{ bar: 0, num: 3, den: 4 }], [{ bar: 0, fifths: -1 }], [{ bar: 0, bpm: 66, text: 'Lento' }]]);
     const rh = f.tracks[`${pl.id}:0`];
     const lh = f.tracks[`${pl.id}:1`];
-    expect(rh.events.map((e) => [e.pos, e.dur, e.pitches])).toEqual([[0, 192, [{ step: 6, alter: -1, octave: 4 }]]]);
-    expect(rh.dynamics.map((d) => [d.pos, d.text])).toEqual([[0, 'mp']]);
-    expect(lh.events.map((e) => [e.pos, e.dur, e.pitches.map(midiOf), e.artics])).toEqual([
+    expect(rh.events.map((e) => [u(e.pos), u(e.dur), e.pitches])).toEqual([[0, 192, [{ step: 6, alter: -1, octave: 4 }]]]);
+    expect(rh.dynamics.map((d) => [u(d.pos), d.text])).toEqual([[0, 'mp']]);
+    expect(lh.events.map((e) => [u(e.pos), u(e.dur), e.pitches.map(midiOf), e.artics])).toEqual([
       [0, 192, [41, 48], undefined],
       [192, 96, [54], ['staccato']],
       [480, 96, [41], undefined],
@@ -184,7 +223,7 @@ describe('MIDI import', () => {
     const bytes = toMidi(src, src.flows[0]);
     const { project } = await importBytes('still.mid', bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength) as ArrayBuffer);
     const [a, b] = [src.flows[0], project.flows[0]];
-    const flat = (f: Flow) => Object.values(f.tracks).map((t) => t.events.map((e) => [e.pos, e.dur, e.pitches.map(midiOf).sort()]));
+    const flat = (f: Flow) => Object.values(f.tracks).map((t) => t.events.map((e) => [u(e.pos), u(e.dur), e.pitches.map(midiOf).sort()]));
     expect(project.players.map((p) => p.instrumentId)).toEqual(['piano']);
     expect([b.bars, b.meters, b.tempos.map((t) => [t.bar, t.bpm])]).toEqual([a.bars, a.meters, a.tempos.map((t) => [t.bar, t.bpm])]);
     expect(flat(b).filter((t) => t.length)).toEqual(flat(a).filter((t) => t.length));
@@ -248,13 +287,13 @@ describe('pickup bars and repeats', () => {
     const { project } = buildProject(parseMusicXml(toMusicXml(src, f)));
     const g = project.flows[0];
     expect([g.pickup, g.bars, g.repeats]).toEqual([f.pickup, f.bars, f.repeats]);
-    expect(Object.values(g.tracks).map((t) => t.events.map((e) => [e.pos, e.dur]))).toEqual(Object.values(f.tracks).map((t) => t.events.map((e) => [e.pos, e.dur])));
+    expect(Object.values(g.tracks).map((t) => t.events.map((e) => [u(e.pos), u(e.dur)]))).toEqual(Object.values(f.tracks).map((t) => t.events.map((e) => [u(e.pos), u(e.dur)])));
   });
 
   it('numbers bars after the pickup and plays repeats twice', () => {
     const f = harmonyExampleProject().flows[0];
     const bars = barMap(f);
-    expect(bars.slice(0, 3).map((b) => [b.number, b.start, b.len, b.lead])).toEqual([
+    expect(bars.slice(0, 3).map((b) => [b.number, u(b.start), u(b.len), u(b.lead)])).toEqual([
       [0, 0, 144, 240],
       [1, 144, 384, 0],
       [2, 528, 384, 0],
@@ -262,7 +301,7 @@ describe('pickup bars and repeats', () => {
     const end = flowLength(bars);
     expect(playOrder(f, bars)).toEqual([
       { from: 0, to: end },
-      { from: 144, to: end },
+      { from: T(144), to: end },
     ]);
   });
 });

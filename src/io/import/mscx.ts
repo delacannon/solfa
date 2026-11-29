@@ -162,8 +162,8 @@ export function parseMscx(src: string): RawScore {
               case 'endTuplet': {
                 ratio.pop();
                 const reg = brackets.pop();
-                // only the outermost bracket becomes a region
-                if (reg && !brackets.length) part.tuplets!.push({ ...reg, span: base + cur - reg.pos });
+                // every level becomes a region: inner ones nest inside outer ones
+                if (reg) part.tuplets!.push({ ...reg, span: base + cur - reg.pos });
                 break;
               }
               case 'Fermata':

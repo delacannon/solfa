@@ -2,9 +2,10 @@ import { useEffect } from 'react';
 import { cmd, useStore, type PopKind } from '../store';
 import type { Artic, Mode } from '../model/types';
 import { file } from './actions';
+import { DURS } from './bits';
 
 const MODES: Mode[] = ['setup', 'write', 'engrave', 'play', 'print'];
-const DUR_KEYS: Record<string, number> = { '3': 12, '4': 24, '5': 48, '6': 96, '7': 192, '8': 384 };
+const DUR_KEYS: Record<string, number> = Object.fromEntries(DURS.map((d) => [d.key, d.base]));
 const POP_KEYS: Record<string, PopKind> = { D: 'dynamics', M: 'meter', K: 'key', T: 'tempo', B: 'bars', L: 'lyrics' };
 const ARTIC_KEYS: Record<string, Artic> = { ']': 'staccato', '[': 'accent', "'": 'tenuto', '\\': 'marcato' };
 const STEP: Record<string, number> = { c: 0, d: 1, e: 2, f: 3, g: 4, a: 5, b: 6 };
@@ -94,7 +95,7 @@ function onKey(e: KeyboardEvent) {
     case ',':
       return s.caret ? cmd.inputRest() : undefined;
     case ';':
-      return done(), cmd.triplet();
+      return done(), s.caret ? cmd.openPopover('tuplet') : cmd.triplet();
     case '/':
       return done(), cmd.toggleGrace();
     case '0':

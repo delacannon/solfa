@@ -5,6 +5,7 @@ import { connectMidi, midiGranted, midiSupported } from './audio/midiIn';
 import * as audio from './audio/player';
 import { splitHands, tidy, type Played } from './io/import/perform';
 import { isProject } from './io/files';
+import { migrateProject, migrateTicks } from './model/migrate';
 import { blankProject, defaultOpts, demoProject, harmonyExampleProject, lullabyStudyProject, quietPianoProject, twoPagePianoProject, emptyTrack, newFlow, newPlayer, partLayout, uid } from './model/factory';
 import { accompany, type Pattern } from './model/accompany';
 import { generateMelody, type Form, type Span } from './model/melody';
@@ -13,14 +14,14 @@ import { instrument } from './model/instruments';
 import { clefCentre, diatonic, fromDiatonic, keyAlter, midiOf, nearest, spellInKey, transposeChromatic, transposeDiatonic } from './model/pitch';
 import { barAt, barLen, barMap, flowLength, tempoAtBar } from './model/time';
 import { baseClef, clefAt, plainClef, staffShift, toConcert, toWritten, writtenFifths } from './model/transpose';
-import { GRID, TPQ, VOICES, WHOLE, staffKey, type Artic, type Clef, type Flow, type LayoutOptions, type Mode, type NoteEvent, type Pitch, type Player, type Project, type Track, type Tuplet } from './model/types';
+import { GRID, TPQ, VOICES, WHOLE, isPlainValue, staffKey, val, type Artic, type Clef, type Flow, type LayoutOptions, type Mode, type NoteEvent, type Pitch, type Player, type Project, type Track, type Tuplet } from './model/types';
 
 export interface Caret {
   flowId: string;
   staffKey: string;
   pos: number;
 }
-export type PopKind = 'dynamics' | 'meter' | 'key' | 'tempo' | 'bars' | 'lyrics';
+export type PopKind = 'dynamics' | 'meter' | 'key' | 'tempo' | 'bars' | 'lyrics' | 'tuplet';
 
 interface UIState {
   mode: Mode;
@@ -144,7 +145,7 @@ export const useStore = create<State>()(
   spot: null,
   caret: null,
   lastInput: null,
-  dur: 96,
+  dur: TPQ,
   dotted: false,
   chord: false,
   acc: null,
@@ -168,8 +169,17 @@ export const useStore = create<State>()(
     }),
     {
       name: STORE_KEY,
-      version: 1,
+      version: 2,
       storage,
+      // saved by an older version: every project in the history moves to the current time grid
+      migrate: (saved, version) => {
+        const v = (saved ?? {}) as Partial<Saved>;
+        if (v.project) migrateProject(v.project);
+        v.past?.forEach((p) => migrateProject(p));
+        v.future?.forEach((p) => migrateProject(p));
+        if (typeof v.dur === 'number') v.dur = migrateTicks(v.dur, version);
+        return v as Saved;
+      },
       partialize: (s): Saved => ({ project: s.project, past: s.past, future: s.future, layoutId: s.layoutId, flowId: s.flowId, mode: s.mode, zoom: s.zoom, spread: s.spread, dur: s.dur, prog: s.prog, progs: s.progs }),
       // never trust storage: a broken or foreign project falls back to the demo, stale ids to the first layout / flow
       merge: (saved, current) => {
@@ -277,12 +287,18 @@ export function anchor(s: State = get()): Caret | null {
 const flowOf = (p: Project, id: string) => p.flows.find((f) => f.id === id)!;
 const vOf = (e: { voice?: number }) => e.voice ?? 0;
 const sortEvents = (t: Track) => t.events.sort((a, b) => a.pos - b.pos || vOf(a) - vOf(b));
-const tupletAt = (t: Track | undefined, voice: number, pos: number) => t?.tuplets?.find((x) => x.voice === voice && pos >= x.pos && pos < x.pos + x.span);
+/** Every tuplet of a voice around a position, outermost first. */
+const tupletsAt = (t: Track | undefined, voice: number, pos: number) =>
+  (t?.tuplets ?? []).filter((x) => x.voice === voice && pos >= x.pos && pos < x.pos + x.span).sort((a, b) => b.span - a.span);
+/** The innermost tuplet around a position. */
+const tupletAt = (t: Track | undefined, voice: number, pos: number): Tuplet | undefined => tupletsAt(t, voice, pos).at(-1);
+/** How much a written value shrinks at a position: the product of every tuplet ratio around it. */
+const ratioAt = (t: Track | undefined, voice: number, pos: number) => tupletsAt(t, voice, pos).reduce((r, x) => (r * x.normal) / x.actual, 1);
 
-/** A note value as it lands at a spot: inside a tuplet it shrinks by the tuplet's ratio and stops at its end. */
+/** A note value as it lands at a spot: inside tuplets it shrinks by their ratios and stops at the innermost one's end. */
 function effDur(t: Track | undefined, voice: number, pos: number, d: number): number {
   const tp = tupletAt(t, voice, pos);
-  return tp ? Math.max(1, Math.min(Math.round((d * tp.normal) / tp.actual), tp.pos + tp.span - pos)) : d;
+  return tp ? Math.max(1, Math.min(Math.round(d * ratioAt(t, voice, pos)), tp.pos + tp.span - pos)) : d;
 }
 
 /** Drop tuplets that hold no notes any more. */
@@ -489,7 +505,7 @@ export const cmd = {
       const tp = tupletAt(t, s.voice, dir > 0 ? at : at - 1);
       if (tp) {
         // inside a tuplet the grid is the tuplet's own
-        const g = Math.max(1, Math.round((armed(s) * tp.normal) / tp.actual));
+        const g = Math.max(1, Math.round(armed(s) * ratioAt(t, s.voice, dir > 0 ? at : at - 1)));
         const rel = at - tp.pos;
         pos = tp.pos + Math.max(0, Math.min(tp.span, dir > 0 ? Math.floor(rel / g) * g + g : Math.ceil(rel / g) * g - g));
       } else {
@@ -597,24 +613,41 @@ export const cmd = {
   },
   /** Open a triplet at the caret: three of the armed value in the time of two. */
   triplet() {
+    cmd.tuplet(3, 2);
+  },
+  /**
+   * Open a tuplet at the caret: `actual` of the armed value in the time of `normal`. Inside another
+   * tuplet it nests, in that tuplet's time.
+   */
+  tuplet(actual: number, normal: number): boolean {
     const s = get();
     const c = s.caret;
-    if (!c) return toast('Start note input first (Shift N), then press ; for a triplet');
+    if (!c) return toast('Start note input first (Shift N), then press ; for a tuplet'), false;
     const flow0 = flowOf(s.project, c.flowId);
     const t0 = flow0.tracks[c.staffKey];
-    if (!t0) return;
-    if (tupletAt(t0, s.voice, c.pos)) return toast('Already inside a triplet');
-    const span = s.dur * 2;
+    if (!t0) return false;
+    if (!(actual >= 2 && normal >= 1 && actual !== normal)) return toast('A tuplet needs two different numbers, as in 3:2 or 5:4'), false;
+    const outer = tupletAt(t0, s.voice, c.pos);
+    if (outer && tupletsAt(t0, s.voice, c.pos).length >= 2) return toast('Tuplets nest two levels deep at most'), false;
+    const unit = s.dur * ratioAt(t0, s.voice, c.pos);
+    const span = unit * normal;
     const bars = barMap(flow0);
     const bar = barAt(bars, Math.min(c.pos, flowLength(bars) - 1));
-    if (c.pos >= flowLength(bars) || c.pos + span > bar.start + bar.len || (c.pos - bar.start) % (span / 2) !== 0)
-      return toast('A triplet of this value does not fit here — pick a shorter value or move to a beat');
+    const from = outer ? outer.pos : bar.start;
+    const to = outer ? outer.pos + outer.span : bar.start + bar.len;
+    // every value inside must land on a whole tick, and the tuplet must sit on its own grid
+    const exact = [span, span / actual, (span / actual) / 4].every(Number.isInteger);
+    if (!exact) return toast(`${actual}:${normal} of this value cannot be written exactly — pick another value`), false;
+    if (c.pos >= flowLength(bars) || c.pos + span > to || (c.pos - from) % unit !== 0)
+      return toast('A tuplet of this value does not fit here — pick a shorter value or move to a beat'), false;
     mutate((p) => {
       const t = flowOf(p, c.flowId).tracks[c.staffKey];
-      clearRange(t, c.pos, c.pos + span, undefined, s.voice);
-      (t.tuplets ??= []).push({ id: uid('t'), pos: c.pos, span, voice: s.voice, actual: 3, normal: 2 });
+      if (!outer) clearRange(t, c.pos, c.pos + span, undefined, s.voice);
+      else t.events = t.events.filter((e) => vOf(e) !== s.voice || e.pos + e.dur <= c.pos || e.pos >= c.pos + span);
+      (t.tuplets ??= []).push({ id: uid('t'), pos: c.pos, span, voice: s.voice, actual, normal });
     });
     set({ dotted: false, lastInput: null });
+    return true;
   },
   /** Remove the triplet around the selected note, with its notes. */
   removeTuplet() {
@@ -701,7 +734,7 @@ export const cmd = {
     if (!s.caret && s.sel.length) {
       const l = locate(s.project, s.sel[0]);
       if (!l) return;
-      const isDotted = [18, 36, 72, 144, 288, 576].includes(l.ev.dur);
+      const isDotted = isPlainValue(l.ev.dur / 1.5);
       resize(isDotted ? l.ev.dur / 1.5 : l.ev.dur * 1.5);
       return;
     }
@@ -1066,7 +1099,7 @@ export const cmd = {
           start: first.start,
           length: stop - first.start,
           bar: first.len,
-          beat: compound ? 144 : WHOLE / first.meter.den,
+          beat: compound ? val(8) * 3 : WHOLE / first.meter.den,
           split: compound ? 3 : 2,
           fifths,
           centre: clefCentre(staffView(s, flow0, tuneKey!, first.start).clef === 'bass' ? 'bass' : 'treble'),
@@ -1418,7 +1451,7 @@ let rec: Recording | null = null;
 const held = new Set<number>();
 let chordBuf: number[] = [];
 /** Recorded playing is notated in 16ths. */
-const REC_GRID = 24;
+const REC_GRID = val(16);
 
 function onMidiNote(on: boolean, midi: number, _velocity: number, timeMs: number) {
   const s = get();

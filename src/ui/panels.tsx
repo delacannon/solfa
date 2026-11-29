@@ -4,7 +4,7 @@ import { PAGES, dynGlyphs } from '../engine/layout';
 import { describeDynamic } from '../model/dynamics';
 import { keyLabel, pitchName, sortPitches } from '../model/pitch';
 import { barAt, barMap, tempoAtBar } from '../model/time';
-import type { Artic, Dynamic, LayoutOptions, PageSize } from '../model/types';
+import { TPQ, type Artic, type Dynamic, type LayoutOptions, type PageSize } from '../model/types';
 import { activeFlow, activeLayout, anchor, cmd, locate, staffInfo, useStore, type PopKind } from '../store';
 import { file } from './actions';
 import { DURS, Field, G, Glyph, Kbd, Tool, durName } from './bits';
@@ -50,7 +50,7 @@ export function WriteRail() {
       ))}
       <div className="rail-sep" />
       <Tool tip="Rhythm dot" keys="." on={dotted} onClick={cmd.toggleDot}>
-        <Glyph code={G.d96 + ' ' + G.dot} dy={9} scale={0.85} />
+        <Glyph code={G.n4 + ' ' + G.dot} dy={9} scale={0.85} />
       </Tool>
       <Tool tip="Rest" keys="," disabled={!caret} onClick={cmd.inputRest}>
         <Glyph code={G.rest} dy={-2} />
@@ -68,7 +68,7 @@ export function WriteRail() {
         <span className="tool-text">3</span>
       </Tool>
       <Tool tip="Grace notes — lean on the note at the caret" keys="/" on={grace} disabled={!caret} onClick={cmd.toggleGrace}>
-        <Glyph code={G.d48} dy={9} scale={0.62} />
+        <Glyph code={G.n8} dy={9} scale={0.62} />
       </Tool>
       <Tool
         tip={caret ? `Voice ${voice + 1} — next voice on this staff` : sel.length ? `Voice ${voice + 1} — move selection to next voice` : `Voice ${voice + 1}`}
@@ -175,7 +175,7 @@ export function WriteInspector() {
                 <dd>{staffInfo(project, first.key).player?.name}</dd>
                 <dt>Bar</dt>
                 <dd>
-                  {here.index + 1}, beat {+((first.ev.pos - here.start) / 96 + 1).toFixed(2)}
+                  {here.index + 1}, beat {+((first.ev.pos - here.start) / TPQ + 1).toFixed(2)}
                 </dd>
               </dl>
             </>
@@ -190,7 +190,7 @@ export function WriteInspector() {
                 <dd>{staffInfo(project, dyn.key).player?.name}</dd>
                 <dt>Bar</dt>
                 <dd>
-                  {barAt(bars, dyn.d.pos).index + 1}, beat {+((dyn.d.pos - barAt(bars, dyn.d.pos).start) / 96 + 1).toFixed(2)}
+                  {barAt(bars, dyn.d.pos).index + 1}, beat {+((dyn.d.pos - barAt(bars, dyn.d.pos).start) / TPQ + 1).toFixed(2)}
                 </dd>
                 <dt>Plays</dt>
                 <dd>from here until the next dynamic</dd>

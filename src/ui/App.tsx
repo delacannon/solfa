@@ -1,7 +1,7 @@
 import { BookOpen, Circle, Command, Piano, Repeat, Minus, Play as PlayIcon, Plus, Redo2, Square, Undo2 } from 'lucide-react';
 import { useLayoutEffect, useRef, useState } from 'react';
 import { barAt, barMap, tempoAtBar } from '../model/time';
-import type { Mode } from '../model/types';
+import { WHOLE, type Mode } from '../model/types';
 import { activeFlow, activeLayout, cmd, useStore } from '../store';
 import { Editable, Kbd, Tool, durName } from './bits';
 import { useKeyboard } from './keyboard';
@@ -48,7 +48,7 @@ function Transport() {
   const flow = useStore((s) => activeFlow(s));
   const bars = barMap(flow);
   const b = barAt(bars, playPos ?? 0);
-  const beat = Math.floor(((playPos ?? 0) - b.start) / (384 / b.meter.den)) + 1;
+  const beat = Math.floor(((playPos ?? 0) - b.start) / (WHOLE / b.meter.den)) + 1;
   return (
     <div className={`transport ${playing ? 'playing' : ''} ${recording ? 'recording' : ''}`}>
       <button
@@ -158,13 +158,13 @@ function StatusBar() {
   else if (mode === 'write' && caret)
     hint = (
       <>
-        <b className="live-dot" /> Note input — <Kbd>A–G</Kbd> pitch · <Kbd>3–8</Kbd> value · <Kbd>,</Kbd> rest · <Kbd>T</Kbd> tie · <Kbd>;</Kbd> triplet · <Kbd>/</Kbd> grace · <Kbd>V</Kbd> voice · <Kbd>Esc</Kbd> done
+        <b className="live-dot" /> Note input — <Kbd>A–G</Kbd> pitch · <Kbd>1–8</Kbd> value · <Kbd>,</Kbd> rest · <Kbd>T</Kbd> tie · <Kbd>;</Kbd> tuplet · <Kbd>/</Kbd> grace · <Kbd>V</Kbd> voice · <Kbd>Esc</Kbd> done
       </>
     );
   else if (mode === 'write' && sel)
     hint = (
       <>
-        <Kbd>Alt ↑↓</Kbd> pitch · <Kbd>3–8</Kbd> value · <Kbd>Shift D</Kbd> dynamic · <Kbd>Del</Kbd> remove · <Kbd>Enter</Kbd> write from here
+        <Kbd>Alt ↑↓</Kbd> pitch · <Kbd>1–8</Kbd> value · <Kbd>Shift D</Kbd> dynamic · <Kbd>Del</Kbd> remove · <Kbd>Enter</Kbd> write from here
       </>
     );
   else if (mode === 'write')

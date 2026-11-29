@@ -2,11 +2,14 @@ import { describe, expect, it } from 'vitest';
 import { accompany } from './accompany';
 import { lullabyStudyProject } from './factory';
 import { parseChord, voice, noteName } from './harmony';
+import { TPQ, TPQ_V1 } from './types';
+
+const K = TPQ / TPQ_V1;
 
 const hand = (t: string) => voice(parseChord(t, { fifths: 0, minor: false })!, 43).hand;
 const show = (t: string, dur: number, p: 'block' | 'broken' | 'arp') =>
-  accompany(hand(t), 0, dur, p)
-    .map((n) => `${n.pitches.map((x) => noteName(x) + x.octave).join('+')}:${n.dur}`)
+  accompany(hand(t), 0, dur * K, p)
+    .map((n) => `${n.pitches.map((x) => noteName(x) + x.octave).join('+')}:${n.dur / K}`)
     .join(' ');
 
 describe('accompany', () => {
@@ -33,6 +36,6 @@ describe('lullaby chord study', () => {
     const [rh, lh] = Object.values(flow.tracks);
     expect(rh.events.length).toBe(0);
     const end = Math.max(...lh.events.map((e) => e.pos + e.dur));
-    expect(end).toBe(18 * 288);
+    expect(end).toBe(18 * 288 * K);
   });
 });

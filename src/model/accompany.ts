@@ -1,4 +1,4 @@
-import type { Pitch } from './types';
+import { val, type Pitch } from './types';
 
 /** How a chord is laid out in time by the left hand. */
 export type Pattern = 'block' | 'broken' | 'arp';
@@ -8,7 +8,7 @@ export const PATTERNS: [Pattern, string, string][] = [
   ['arp', 'Arpeggio', 'Running eighths in open position — root, fifth, seventh, third on top — and back down'],
 ];
 
-const EIGHTH = 48;
+const EIGHTH = val(8);
 const up = (p: Pitch): Pitch => ({ ...p, octave: p.octave + 1 });
 
 /** Lay a voiced chord (`hand`, lowest first) over `dur` ticks from `pos`. */

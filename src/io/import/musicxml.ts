@@ -85,7 +85,8 @@ export function parseMusicXml(src: string): RawScore {
     let flats = false;
     let staves = 1;
     const open = new Map<string, RawNote>();
-    const openTuplet = new Map<string, RawTuplet>();
+    /** open tuplet brackets per voice lane, by their `number` */
+    const openTuplet = new Map<string, Map<string, RawTuplet>>();
     const graces = new Map<string, Pitch[][]>();
     let last: RawNote | undefined;
 
@@ -172,14 +173,26 @@ export function parseMusicXml(src: string): RawScore {
               const tm = kid(el, 'time-modification');
               if (!tm) openTuplet.delete(lane);
               else {
-                let reg = openTuplet.get(lane);
-                if (!reg) {
-                  reg = { staff, voice, pos: base + onset, span: 0, actual: num(tm, 'actual-notes') ?? 3, normal: num(tm, 'normal-notes') ?? 2 };
-                  openTuplet.set(lane, reg);
+                const open = openTuplet.get(lane) ?? new Map<string, RawTuplet>();
+                openTuplet.set(lane, open);
+                const marks = nota.flatMap((n) => kids(n, 'tuplet'));
+                const totalA = num(tm, 'actual-notes') ?? 3;
+                const totalN = num(tm, 'normal-notes') ?? 2;
+                const begin = (key: string, t?: Element) => {
+                  // a level's own numbers, or what the note's total ratio leaves after the open levels
+                  const outerA = [...open.values()].reduce((a, r) => a * r.actual, 1);
+                  const outerN = [...open.values()].reduce((a, r) => a * r.normal, 1);
+                  const own = (side: string) => (t ? num(kid(t, side) ?? t, 'tuplet-number') : undefined);
+                  const reg: RawTuplet = { staff, voice, pos: base + onset, span: 0, actual: own('tuplet-actual') ?? Math.round(totalA / outerA), normal: own('tuplet-normal') ?? Math.round(totalN / outerN) };
+                  open.set(key, reg);
                   part.tuplets!.push(reg);
-                }
-                reg.span = base + onset + dur - reg.pos;
-                if (nota.some((n) => kids(n, 'tuplet').some((t) => t.getAttribute('type') === 'stop'))) openTuplet.delete(lane);
+                };
+                for (const t of marks.filter((t) => t.getAttribute('type') === 'start').sort((a, b) => +(a.getAttribute('number') ?? 1) - +(b.getAttribute('number') ?? 1)))
+                  begin(t.getAttribute('number') ?? '1', t);
+                // files that leave the brackets out: one level from the time modification
+                if (!open.size) begin('1');
+                for (const reg of open.values()) reg.span = base + onset + dur - reg.pos;
+                for (const t of marks.filter((t) => t.getAttribute('type') === 'stop')) open.delete(t.getAttribute('number') ?? '1');
               }
             }
             if (kid(el, 'cue') || el.getAttribute('print-object') === 'no') break;

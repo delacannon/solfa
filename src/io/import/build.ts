@@ -34,7 +34,7 @@ export interface RawNote {
   graces?: Pitch[][];
 }
 
-/** A tuplet bracket as the file states it; the builder keeps the ones the grid can hold (3:2 family). */
+/** A tuplet bracket as the file states it; the builder keeps the ones the grid can hold, nested two deep. */
 export interface RawTuplet {
   staff: number;
   voice: string;
@@ -140,14 +140,12 @@ function pickInstrument(part: RawPart): string {
   return clef === 'bass' || clef === 'tenor' ? 'cello' : clef === 'alto' ? 'viola' : 'violin';
 }
 
-const snap = (v: number) => Math.round(v / GRID) * GRID;
+/** Imported times are exact up to rounding of odd file divisions: land them on whole ticks. */
+const snap = (v: number) => Math.round(v);
 
 function addPitches(ev: NoteEvent, pitches: Pitch[]) {
   for (const p of pitches) if (!ev.pitches.some((q) => midiOf(q) === midiOf(p))) ev.pitches.push(p);
 }
-
-/** Real ticks of the finest value inside a triplet (a written 32nd). */
-const TUPLET_GRID = 8;
 
 /** One staff: each voice of the file becomes a voice of the staff, chords gathered, overlaps trimmed. */
 function flatten(
@@ -166,16 +164,23 @@ function flatten(
   const tuplets: Tuplet[] = [];
 
   names.slice(0, VOICES).forEach((name, v) => {
-    // tuplets this model can hold: three-in-two at any level, inside one bar
+    // tuplets this model can hold: any ratio landing on whole ticks, nested two deep, inside one bar
     const regs: Tuplet[] = [];
-    for (const r of regions.filter((x) => x.voice === name).sort((a, b) => a.pos - b.pos)) {
+    for (const r of regions.filter((x) => x.voice === name).sort((a, b) => a.pos - b.pos || b.span - a.span)) {
       const pos = snap(r.pos);
-      const span = Math.round(r.span / TUPLET_GRID) * TUPLET_GRID;
-      const last = regs[regs.length - 1];
-      if (r.actual / r.normal !== 1.5 || span <= 0 || span % (3 * TUPLET_GRID) !== 0 || !fits(pos, span) || (last && pos < last.pos + last.span)) continue;
+      const span = snap(r.span);
+      const parents = regs.filter((o) => o.pos <= pos && pos + span <= o.pos + o.span && o.span > span);
+      const clash = regs.some((o) => o.pos < pos + span && pos < o.pos + o.span && !parents.includes(o));
+      const exact = Number.isInteger(span / r.actual) && Number.isInteger(span / r.normal) && Math.abs(span - r.span) < 2;
+      if (span <= 0 || r.actual === r.normal || !fits(pos, span) || clash) continue;
+      if (!exact || parents.length >= 2) {
+        bump(skipped, 'offgrid');
+        continue;
+      }
       regs.push({ id: uid('t'), pos, span, voice: v, actual: r.actual, normal: r.normal });
     }
-    const regionAt = (p: number) => regs.find((r) => p >= r.pos - 3 && p < r.pos + r.span - 3);
+    // the innermost region around a position
+    const regionAt = (p: number) => regs.filter((r) => p >= r.pos - 2 && p < r.pos + r.span - 2).sort((a, b) => a.span - b.span)[0];
 
     const lane: NoteEvent[] = [];
     let prevRaw: RawNote | undefined;
@@ -185,9 +190,8 @@ function flatten(
       let start: number;
       let end: number;
       if (reg) {
-        const q = (x: number) => reg.pos + Math.round((x - reg.pos) / TUPLET_GRID) * TUPLET_GRID;
-        start = Math.max(reg.pos, Math.min(q(n.pos), reg.pos + reg.span - TUPLET_GRID));
-        end = Math.min(reg.pos + reg.span, Math.max(start + TUPLET_GRID, q(n.pos + n.dur)));
+        start = Math.max(reg.pos, Math.min(snap(n.pos), reg.pos + reg.span - 1));
+        end = Math.min(reg.pos + reg.span, Math.max(start + 1, snap(n.pos + n.dur)));
       } else {
         start = snap(n.pos);
         end = Math.max(start + GRID, snap(n.pos + n.dur));
@@ -244,7 +248,7 @@ const sameChord = (a: RawNote, b: RawNote) =>
 const LABELS: Record<string, (n: number) => string> = {
   voices: (n) => `${n} voice${n > 1 ? 's' : ''} beyond four per staff left out`,
   dropped: (n) => `${n} overlapping note${n > 1 ? 's' : ''} dropped`,
-  offgrid: (n) => `${n} note${n > 1 ? 's' : ''} in irregular tuplets (5, 7 …) or shorter than a 32nd rounded`,
+  offgrid: (n) => `${n} tuplet${n > 1 ? 's' : ''} the grid cannot hold (13 and up, or nested three deep) or notes off the grid rounded`,
   unpitched: (n) => `${n} percussion note${n > 1 ? 's' : ''} skipped`,
   quantised: () => 'timing quantised to 16ths (MIDI has no notation)',
   staves: (n) => `${n} extra staff${n > 1 ? 's' : ''} skipped`,
@@ -318,7 +322,7 @@ export function buildProject(raw: RawScore): Imported {
 
   const project: Project = {
     format: 'solfa',
-    version: 1,
+    version: 2,
     title: raw.title || 'Imported score',
     subtitle: '',
     composer: raw.composer,

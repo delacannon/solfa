@@ -23,7 +23,7 @@ import { instrument } from '../model/instruments';
 import { accText, keyAlter, keyName, sortPitches, vexKey } from '../model/pitch';
 import { barMap, type BarInfo } from '../model/time';
 import { baseClef, clefAt, plainClef, staffShift, toWritten, writtenFifths } from '../model/transpose';
-import { staffKey, type Artic, type Clef, type Flow, type Instrument, type Interval, type Layout, type NoteEvent, type PageSize, type Project } from '../model/types';
+import { staffKey, val, type Artic, type Clef, type Flow, type Instrument, type Interval, type Layout, type NoteEvent, type PageSize, type Project } from '../model/types';
 import { VEX_DUR, notateStaff, type Token } from './notate';
 
 /* ───────────────────────── plan ───────────────────────── */
@@ -132,7 +132,7 @@ function naturalWidth(tokens: Token[][], info: BarInfo, spacing: number, evs: Ma
   let w = 0;
   xs.forEach((c, i) => {
     const gap = (xs[i + 1] ?? info.len) - c;
-    w += Math.max(20, 19 * Math.pow(gap / 24, 0.55)) + (cols.get(c) ?? 0);
+    w += Math.max(20, 19 * Math.pow(gap / val(16), 0.55)) + (cols.get(c) ?? 0);
   });
   return w * spacing;
 }
@@ -371,6 +371,9 @@ export function hitBar(geo: Geometry, page: number, x: number, y: number): BarGe
 
 /* ───────────────────────── drawing ───────────────────────── */
 
+/** A tuplet whose ratio reads unambiguously from its number alone (3:2, 5:4, 6:4, 7:4, 9:8 …). */
+const isPow2Ratio = (tp: { actual: number; normal: number }) => tp.normal === 2 ** Math.floor(Math.log2(tp.actual)) || (tp.actual === 2 && tp.normal === 3);
+
 const NS = 'http://www.w3.org/2000/svg';
 const ARTIC: Record<Artic, string> = { staccato: 'a.', accent: 'a>', tenuto: 'a-', marcato: 'a^', fermata: 'a@a' };
 const DYN: Record<string, string> = { p: '', m: '', f: '', r: '', s: '', z: '', n: '' };
@@ -494,15 +497,16 @@ export function drawPage(plan: Plan, project: Project, pageIdx: number, host: HT
        * A pickup bar is one group.
        */
       const groupsFor = (list: { tok: Token }[]) => {
-        if (info.lead) return [new Fraction(Math.max(1, Math.round(info.len / 12)), 32)];
+        if (info.lead) return [new Fraction(Math.max(1, Math.round(info.len / val(128))), 128)];
         // 3/4: a bar of six plain eighths runs under one beam
-        if (info.meter.num === 3 && info.meter.den === 4 && list.length === 6 && list.every((x) => !x.tok.rest && x.tok.base === 48 && !x.tok.dots && !x.tok.tuplet))
+        if (info.meter.num === 3 && info.meter.den === 4 && list.length === 6 && list.every((x) => !x.tok.rest && x.tok.base === val(8) && !x.tok.dots && !x.tok.tuplet))
           return [new Fraction(3, 4)];
         if (info.meter.den !== 4 || info.meter.num % 2) return beamGroups;
         const out: Fraction[] = [];
-        for (let h = 0; h < info.len; h += 192) {
-          const inHalf = list.filter((x) => x.tok.pos - info.start >= h && x.tok.pos - info.start < h + 192);
-          const four = inHalf.length === 4 && inHalf.every((x) => !x.tok.rest && x.tok.base === 48 && !x.tok.dots && !x.tok.tuplet);
+        const half = val(2);
+        for (let h = 0; h < info.len; h += half) {
+          const inHalf = list.filter((x) => x.tok.pos - info.start >= h && x.tok.pos - info.start < h + half);
+          const four = inHalf.length === 4 && inHalf.every((x) => !x.tok.rest && x.tok.base === val(8) && !x.tok.dots && !x.tok.tuplet);
           out.push(...(four ? [new Fraction(2, 4)] : [new Fraction(1, 4), new Fraction(1, 4)]));
         }
         return out;
@@ -531,7 +535,7 @@ export function drawPage(plan: Plan, project: Project, pageIdx: number, host: HT
         // two or more voices in a bar: odd ones stem up, even ones down, rests move out of the way
         const multi = new Set(bar.tokens[si].map((t) => t.voice)).size > 1;
         for (const tok of bar.tokens[si]) {
-          const dur = VEX_DUR[tok.base] + (tok.dots ? 'd' : '') + (tok.rest ? 'r' : '');
+          const dur = VEX_DUR[tok.base] + 'd'.repeat(tok.dots) + (tok.rest ? 'r' : '');
           const ev = tok.evId ? evMaps[si].get(tok.evId) : undefined;
           const stem = multi ? (tok.voice % 2 === 0 ? 1 : -1) : 0;
           let note: StaveNote;
@@ -565,7 +569,7 @@ export function drawPage(plan: Plan, project: Project, pageIdx: number, host: HT
             }
             sysNotes[si].push({ note, ev });
           }
-          if (tok.dots) Dot.buildAndAttach([note], { all: true });
+          for (let k = 0; k < tok.dots; k++) Dot.buildAndAttach([note], { all: true });
           row.push({ note, tok });
           byVoice.set(tok.voice, [...(byVoice.get(tok.voice) ?? []), { note, tok }]);
         }
@@ -575,20 +579,22 @@ export function drawPage(plan: Plan, project: Project, pageIdx: number, host: HT
           const voice = new Voice({ numBeats: info.meter.num, beatValue: info.meter.den }).setMode(VoiceMode.SOFT);
           voice.addTickables(list.map((x) => x.note));
           vs.push(voice);
-          // tuplet brackets: one per run of tokens sharing a tuplet
-          for (let i = 0; i < list.length; ) {
-            const id = list[i].tok.tuplet;
-            let j = i + 1;
-            while (id && j < list.length && list[j].tok.tuplet === id) j++;
-            const tp = id ? tuplets.get(id) : undefined;
-            if (tp) {
-              const notes = list.slice(i, j).map((x) => x.note);
-              const below = multi ? v % 2 === 1 : notes.filter((n) => !n.isRest() && n.getStemDirection() < 0).length > notes.length / 2;
-              brackets.push(new VexTuplet(notes, { numNotes: tp.actual, notesOccupied: tp.normal, location: below ? -1 : 1 }));
+          // tuplet brackets: one per run of tokens sharing a tuplet, innermost level first (nested tuplets)
+          const levelOf = (tk: Token, lv: number) => (tk.tuplets ?? (tk.tuplet ? [tk.tuplet] : []))[lv];
+          for (let lv = Math.max(0, ...list.map((x) => (x.tok.tuplets ?? (x.tok.tuplet ? [1] : [])).length)) - 1; lv >= 0; lv--)
+            for (let i = 0; i < list.length; ) {
+              const id = levelOf(list[i].tok, lv);
+              let j = i + 1;
+              while (id && j < list.length && levelOf(list[j].tok, lv) === id) j++;
+              const tp = id ? tuplets.get(id) : undefined;
+              if (tp) {
+                const notes = list.slice(i, j).map((x) => x.note);
+                const below = multi ? v % 2 === 1 : notes.filter((n) => !n.isRest() && n.getStemDirection() < 0).length > notes.length / 2;
+                brackets.push(new VexTuplet(notes, { numNotes: tp.actual, notesOccupied: tp.normal, location: below ? -1 : 1, ratioed: !isPow2Ratio(tp) }));
+              }
+              i = j;
             }
-            i = j;
-          }
-          const beamable = list.filter((x) => !x.tok.rest || x.tok.base < 96).map((x) => x.note);
+          const beamable = list.filter((x) => !x.tok.rest || x.tok.base < val(4)).map((x) => x.note);
           if (beamable.length)
             beams.push(...Beam.generateBeams(beamable, multi ? { groups: groupsFor(list), stemDirection: v % 2 === 0 ? 1 : -1 } : { groups: groupsFor(list) }));
         }
@@ -675,7 +681,7 @@ export function drawPage(plan: Plan, project: Project, pageIdx: number, host: HT
         // dynamics
         for (const d of tracks[si]?.dynamics ?? []) {
           if (d.pos < info.start || d.pos >= info.start + info.len) continue;
-          const low = tokens.reduce((m, t) => (Math.abs(t.pos - d.pos) < 48 ? Math.max(m, t.y + t.h) : m), g.bottom);
+          const low = tokens.reduce((m, t) => (Math.abs(t.pos - d.pos) < val(8) ? Math.max(m, t.y + t.h) : m), g.bottom);
           text(svg, xAt(g, d.pos) + 4, Math.max(g.bottom + 32, low + 24), dynGlyphs(d.text), 't-dyn', 'middle', { dyn: d.id });
         }
       });
