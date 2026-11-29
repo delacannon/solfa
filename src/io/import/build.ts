@@ -8,6 +8,7 @@ import {
   VOICES,
   staffKey,
   type Artic,
+  type Ornament,
   type Clef,
   type KeyChange,
   type MeterChange,
@@ -32,6 +33,7 @@ export interface RawNote {
   /** every pitch continues a tie from the previous note */
   tied: boolean;
   artics?: Artic[];
+  ornament?: Ornament;
   lyric?: string;
   /** grace notes written just before this note */
   graces?: Pitch[][];
@@ -250,6 +252,7 @@ function flatten(
       addPitches(ev, n.pitches);
       if (v) ev.voice = v;
       if (n.artics?.length) ev.artics = [...new Set(n.artics)];
+      if (n.ornament) ev.ornament = n.ornament;
       if (n.lyric) ev.lyric = n.lyric;
       if (n.graces?.length) ev.graces = n.graces;
       lane.push(ev);

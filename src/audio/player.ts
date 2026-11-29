@@ -2,7 +2,8 @@ import { instrument } from '../model/instruments';
 import { keyAlter, midiOf } from '../model/pitch';
 import { VEL, levelAt, pedalUntil, trillAt } from '../model/expression';
 import { barAt, barMap, flowLength, playOrder, posAtSeconds, secondsAt } from '../model/time';
-import type { Flow, Project, Sound } from '../model/types';
+import { val, type Flow, type Pitch, type Project, type Sound } from '../model/types';
+import { tremStrokes } from '../model/ornaments';
 import { SAMPLE_SETS, sampleMidi } from './samples';
 
 interface Patch {
@@ -311,7 +312,41 @@ function start(project: Project, flow: Flow, fromPos: number, onPos: (pos: numbe
           }
           continue;
         }
-        for (const p of ev.pitches) tone(when, len, midiOf(p), vel, ins.sound, gain, ins.samples);
+        const orn = ev.ornament;
+        const fifths2 = barAt(bars, ev.pos).fifths;
+        const upKey = (p: Pitch) => {
+          const q = p.step === 6 ? { step: 0, octave: p.octave + 1 } : { step: p.step + 1, octave: p.octave };
+          return { ...q, alter: keyAlter(fifths2, q.step) };
+        };
+        const dnKey = (p: Pitch) => {
+          const q = p.step === 0 ? { step: 6, octave: p.octave - 1 } : { step: p.step - 1, octave: p.octave };
+          return { ...q, alter: keyAlter(fifths2, q.step) };
+        };
+        const strokes = tremStrokes(orn);
+        if (strokes && len > 0.1) {
+          // single-note tremolo: repeated attacks at the stroke value
+          const secPerTick = len / (Math.min(ev.pos + ev.dur, seg.to) - s);
+          const each = Math.max(0.05, secPerTick * val(8 * 2 ** (strokes - 1)));
+          for (let t = 0; t < len - 0.02; t += each) for (const p of ev.pitches) tone(when + t, Math.min(each * 1.05, len - t), midiOf(p), vel * (t ? 0.9 : 1), ins.sound, gain, ins.samples);
+        } else if ((orn === 'mordent' || orn === 'invMordent') && len > 0.2) {
+          // main–neighbour–main; the neighbour below for a mordent, above when inverted
+          const each = 0.07;
+          for (const p of ev.pitches) {
+            const nb = orn === 'mordent' ? dnKey(p) : upKey(p);
+            tone(when, each, midiOf(p), vel, ins.sound, gain, ins.samples);
+            tone(when + each, each, midiOf(nb), vel * 0.85, ins.sound, gain, ins.samples);
+            tone(when + each * 2, len - each * 2, midiOf(p), vel * 0.95, ins.sound, gain, ins.samples);
+          }
+        } else if ((orn === 'turn' || orn === 'invTurn') && len > 0.3) {
+          // held note, then the 4-note turn figure in its second half
+          const q = Math.min(0.09, len / 8);
+          const t1 = len - 4 * q;
+          for (const p of ev.pitches) {
+            tone(when, t1, midiOf(p), vel, ins.sound, gain, ins.samples);
+            const seq = orn === 'turn' ? [upKey(p), p, dnKey(p), p] : [dnKey(p), p, upKey(p), p];
+            seq.forEach((n, i) => tone(when + t1 + i * q, q * 1.1, midiOf(n), vel * 0.85, ins.sound, gain, ins.samples));
+          }
+        } else for (const p of ev.pitches) tone(when, len, midiOf(p), vel, ins.sound, gain, ins.samples);
         // grace notes: quick, lighter, squeezed in just ahead of the beat
         if (ev.graces?.length && ev.pos >= seg.from) {
           const each = Math.min(0.07, 0.2 / ev.graces.length);

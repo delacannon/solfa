@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { DYNAMICS } from '../model/dynamics';
 import { parseKey } from '../model/pitch';
+import { ORNAMENT_LABEL, parseOrnament } from '../model/ornaments';
 import { parseSpan, spanLabel } from '../model/spanners';
 import { activeFlow, cmd, type PopKind } from '../store';
 
@@ -109,13 +110,17 @@ const SPECS: Record<PopKind, Spec> = {
     title: 'Lines',
     icon: '\ue566',
     placeholder: '8va',
-    hint: '8va · 8vb · 15ma · ped · tr · gliss · < · > · line text · --dashed',
-    chips: ['8va', '8vb', '15ma', 'ped', 'tr', 'gliss', '<', '>'],
+    hint: '8va · 8vb · 15ma · ped · tr · gliss · < · > · line text · --dashed · mord · turn · trem3',
+    chips: ['8va', '8vb', 'ped', 'tr', 'gliss', '<', '>', 'mord', 'turn'],
     apply: (t) => {
+      const o = parseOrnament(t);
+      if (o) return cmd.setOrnament(o);
       const sp = parseSpan(t);
       return !!sp && cmd.addSpanner(sp);
     },
     describe: (t) => {
+      const o = parseOrnament(t);
+      if (o) return `${ORNAMENT_LABEL[o]} on the selected notes`;
       const sp = parseSpan(t);
       return sp ? `${spanLabel({ ...sp, id: '', from: 0, to: 0 })} over the selected notes` : null;
     },

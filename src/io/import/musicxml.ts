@@ -301,6 +301,15 @@ export function parseMusicXml(src: string): RawScore {
                 }
               }
               for (const orn of kids(n, 'ornaments')) {
+                if (kid(orn, 'mordent')) note.ornament = 'mordent';
+                if (kid(orn, 'inverted-mordent')) note.ornament = 'invMordent';
+                if (kid(orn, 'turn')) note.ornament = 'turn';
+                if (kid(orn, 'inverted-turn')) note.ornament = 'invTurn';
+                const trem = kid(orn, 'tremolo');
+                if (trem && (trem.getAttribute('type') ?? 'single') === 'single') {
+                  const s = Math.max(1, Math.min(3, +(trem.textContent ?? '3') || 3));
+                  note.ornament = `trem${s}` as RawNote['ornament'];
+                }
                 const waves = kids(orn, 'wavy-line');
                 const id = waves[0]?.getAttribute('number') ?? '1';
                 const begins = waves.some((w) => w.getAttribute('type') === 'start');

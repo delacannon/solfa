@@ -2,6 +2,7 @@
  * Solfa's own engraving renderer: SMuFL glyphs straight to SVG, no VexFlow. Same `Plan` in,
  * same `Geometry` out, so the UI (selection, caret, playhead, menus) cannot tell the difference.
  */
+import { tremStrokes } from '../model/ornaments';
 import { propReader } from '../model/props';
 import { keyAlter, sortPitches } from '../model/pitch';
 import { ottavaAt } from '../model/spanners';
@@ -594,6 +595,28 @@ export function drawPageSolfa(plan: Plan, project: Project, pageIdx: number, hos
             const yA = aboveNote ? Math.min(yHead - 12, top - 8) : Math.max(yHead + 15, top + 52);
             glyph(svg, l.x + l.headW / 2 - gw(ARTIC_GLYPH[a][0]) / 2, yA, ARTIC_GLYPH[a][aboveNote ? 0 : 1]);
             shelves[si].add(l.x - 2, l.x + l.headW + 2, yA - 10, yA + 2);
+          }
+          if (l.ev.ornament) {
+            const o = l.ev.ornament;
+            const n = tremStrokes(o);
+            if (n) {
+              /* tremolo strokes across the stem (or over the head when stemless) */
+              const sx = l.stemX ?? l.x + l.headW / 2;
+              const headY = l.up ? Math.min(...l.heads.map((h) => h.y)) : Math.max(...l.heads.map((h) => h.y));
+              const dir = l.up ? -1 : 1;
+              const start = l.tip !== undefined ? headY + dir * (l.beamed || l.tok.base <= val(8) ? 20 : 14) : headY + dir * 14;
+              for (let k = 0; k < n; k++) {
+                const y = start + dir * k * 7;
+                el(svg, 'path', { d: `M${(sx - 6).toFixed(2)} ${(y + 2.5).toFixed(2)}L${(sx + 6).toFixed(2)} ${(y - 2.5).toFixed(2)}l0 -4L${(sx - 6).toFixed(2)} ${(y - 1.5).toFixed(2)}Z`, fill: INK });
+              }
+            } else {
+              const g = o === 'mordent' ? GLYPH.mordent : o === 'invMordent' ? GLYPH.shortTrill : o === 'turn' ? GLYPH.turn : GLYPH.turnInverted;
+              const yTopHead = Math.min(...l.heads.map((h) => h.y), l.up && l.tip !== undefined ? l.tip : Infinity);
+              const y = Math.min(top - 10, yTopHead - 12);
+              const w = gw(g);
+              glyph(svg, l.x + l.headW / 2 - w / 2, y, g);
+              shelves[si].add(l.x - 2, l.x + l.headW + 2, y - 12, y + 2);
+            }
           }
           if (l.ev.lyric) lyricQ.push({ si, x: l.x + l.headW / 2, text: l.ev.lyric });
         }

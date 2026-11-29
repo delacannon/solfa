@@ -17,7 +17,7 @@ import { instrument } from './model/instruments';
 import { clefCentre, diatonic, fromDiatonic, keyAlter, midiOf, nearest, spellInKey, transposeChromatic, transposeDiatonic } from './model/pitch';
 import { barAt, barLen, barMap, flowLength, tempoAtBar } from './model/time';
 import { baseClef, clefAt, plainClef, staffShift, toConcert, toWritten, writtenFifths } from './model/transpose';
-import { GRID, JUMP_TEXT, NOTE_SPANS, TPQ, VOICES, WHOLE, isPlainValue, staffKey, val, type JumpKind, type Spanner, type Artic, type Clef, type Flow, type LayoutOptions, type Mode, type NoteEvent, type Pitch, type Player, type Project, type Track, type Tuplet } from './model/types';
+import { GRID, JUMP_TEXT, NOTE_SPANS, TPQ, VOICES, WHOLE, isPlainValue, staffKey, val, type JumpKind, type Spanner, type Artic, type Ornament, type Clef, type Flow, type LayoutOptions, type Mode, type NoteEvent, type Pitch, type Player, type Project, type Track, type Tuplet } from './model/types';
 
 export interface Caret {
   flowId: string;
@@ -882,6 +882,18 @@ export const cmd = {
         ev.artics = on ? [...rest, a] : rest;
       }),
     );
+  },
+  setOrnament(o: Ornament) {
+    const ids = targets();
+    if (!ids.length) return false;
+    const off = locate(get().project, ids[0])?.ev.ornament === o;
+    mutate((p) =>
+      ids.forEach((id) => {
+        const ev = locate(p, id)?.ev;
+        if (ev) ev.ornament = off ? undefined : o;
+      }),
+    );
+    return true;
   },
   tie() {
     const s = get();

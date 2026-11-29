@@ -24,12 +24,16 @@ export interface Pitch {
 
 export type Artic = 'staccato' | 'accent' | 'tenuto' | 'marcato' | 'fermata';
 
+/** Per-note ornaments; trem1–3 are single-note tremolo stroke counts. */
+export type Ornament = 'mordent' | 'invMordent' | 'turn' | 'invTurn' | 'trem1' | 'trem2' | 'trem3';
+
 export interface NoteEvent {
   id: string;
   pos: number;
   dur: number;
   pitches: Pitch[];
   artics?: Artic[];
+  ornament?: Ornament;
   lyric?: string;
   /** voice on the staff, 0–3; absent = first voice */
   voice?: number;

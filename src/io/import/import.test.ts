@@ -196,6 +196,21 @@ describe('MusicXML import', () => {
     expect(shape(back)).toEqual(shape(t));
   });
 
+  it('round-trips ornaments and single-note tremolos through MusicXML', () => {
+    const src = demoProject();
+    const f = src.flows[0];
+    const t = f.tracks[`${src.players[0].id}:0`];
+    t.events[0].ornament = 'mordent';
+    t.events[1].ornament = 'invMordent';
+    t.events[2].ornament = 'turn';
+    t.events[3].ornament = 'invTurn';
+    t.events[4].ornament = 'trem2';
+    const { project, notes } = buildProject(parseMusicXml(toMusicXml(src, f)));
+    expect(notes).toEqual([]);
+    const back = project.flows[0].tracks[`${project.players[0].id}:0`];
+    expect(back.events.slice(0, 5).map((e) => e.ornament)).toEqual(['mordent', 'invMordent', 'turn', 'invTurn', 'trem2']);
+  });
+
   it('rejects files that are not scores', async () => {
     await expect(importBytes('x.xml', new TextEncoder().encode('<html/>').buffer as ArrayBuffer)).rejects.toThrow(/Unsupported/);
   });

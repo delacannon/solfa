@@ -5,6 +5,7 @@ import { barMap, gcd } from '../model/time';
 import { clefAt } from '../model/transpose';
 import { spanNotes } from '../model/spanners';
 import { JUMP_TEXT } from '../model/types';
+import { tremStrokes } from '../model/ornaments';
 import { TPQ, VOICES, val, type Clef, type Flow, type Pitch, type Project, type Spanner, type Tuplet } from '../model/types';
 
 const TYPE: Record<number, string> = Object.fromEntries(
@@ -162,8 +163,13 @@ export function toMusicXml(project: Project, flow: Flow): string {
               const tied = `${t.tiePrev ? '<tied type="stop"/>' : ''}${t.tieNext ? '<tied type="start"/>' : ''}`;
               const art = t.first && k === 0 ? (ev.artics ?? []).filter((a) => a !== 'fermata').map((a) => `<${a === 'marcato' ? 'strong-accent' : a}/>`).join('') : '';
               const ferm = t.first && k === 0 && ev.artics?.includes('fermata') ? '<fermata/>' : '';
+              const strokes = tremStrokes(ev.ornament);
+              const ornXml =
+                t.first && k === 0 && ev.ornament
+                  ? `<ornaments>${strokes ? `<tremolo type="single">${strokes}</tremolo>` : `<${{ mordent: 'mordent', invMordent: 'inverted-mordent', turn: 'turn', invTurn: 'inverted-turn' }[ev.ornament as 'mordent' | 'invMordent' | 'turn' | 'invTurn']}/>`}</ornaments>`
+                  : '';
               const slurs = k === 0 ? marksOf(ev.id, t.first, !t.tieNext) : '';
-              const marks = `${tied}${slurs}${k === 0 ? bracket : ''}${art ? `<articulations>${art}</articulations>` : ''}${ferm}`;
+              const marks = `${tied}${slurs}${k === 0 ? bracket : ''}${art ? `<articulations>${art}</articulations>` : ''}${ferm}${ornXml}`;
               const lyric = ev.lyric && t.first && k === 0 ? `<lyric><syllabic>single</syllabic><text>${esc(ev.lyric)}</text></lyric>` : '';
               x.push(`<note>${k ? '<chord/>' : ''}${pitchXml(p)}${tail}${ties}${voice}${kind}${staff}${marks ? `<notations>${marks}</notations>` : ''}${lyric}</note>`);
             });

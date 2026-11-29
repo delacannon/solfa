@@ -1,5 +1,6 @@
 import { activeLayout, cmd, locateSpan, useStore, type PopKind } from '../store';
-import type { Artic, Mode } from '../model/types';
+import type { Artic, Mode, Ornament } from '../model/types';
+import { ORNAMENT_LABEL } from '../model/ornaments';
 import { file } from './actions';
 import { DURS } from './bits';
 
@@ -44,6 +45,7 @@ export function commands(): Command[] {
     { id: 'tie', title: 'Tie', group: 'Write', keys: 'T', run: write(cmd.tie) },
     { id: 'slur', title: 'Slur selected notes', group: 'Write', keys: 'S', run: write(cmd.slur) },
     ...ARTICS.map(([a, k]) => ({ id: `artic.${a}`, title: `Toggle ${a}`, group: 'Write', keys: k || undefined, run: write(() => cmd.toggleArtic(a)) })),
+    ...(Object.keys(ORNAMENT_LABEL) as Ornament[]).map((o) => ({ id: `orn.${o}`, title: `Toggle ${ORNAMENT_LABEL[o].toLowerCase()}`, group: 'Notations', run: write(() => void cmd.setOrnament(o)) })),
     ...POPS.map(([k, title, keys]) => ({ id: `pop.${k}`, title, group: 'Notations', keys, run: write(() => cmd.openPopover(k)) })),
     { id: 'break', title: 'Toggle system break at selection', group: 'Engrave', keys: 'Shift S', run: cmd.toggleBreak },
     { id: 'play', title: s.playing ? 'Stop playback' : 'Play from selection', group: 'Playback', keys: 'Space', run: () => cmd.togglePlay() },
