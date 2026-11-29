@@ -67,6 +67,15 @@ function onKey(e: KeyboardEvent) {
     return cmd.clearSelection();
   }
   if (s.mode === 'engrave' && e.shiftKey && k === 'S') return done(), cmd.toggleBreak();
+  // Engrave mode: arrows push the selected item around (Ctrl is taken; Shift moves by a staff space)
+  if (s.mode === 'engrave' && /^Arrow/.test(k) && (s.sel.length || s.selDyn || s.selSpan)) {
+    const d = e.shiftKey ? 10 : 2.5;
+    const [dx, dy] = { ArrowLeft: [-d, 0], ArrowRight: [d, 0], ArrowUp: [0, -d], ArrowDown: [0, d] }[k as 'ArrowLeft']!;
+    return done(), cmd.nudge(dx, dy);
+  }
+  if ((s.mode === 'write' || s.mode === 'engrave') && !e.shiftKey && k.toLowerCase() === 'f' && !s.caret) {
+    if (s.sel.length || s.selSpan) return done(), cmd.flip();
+  }
   if (s.mode !== 'write') return;
 
   // a selected line: Alt+←/→ moves it, Shift+Alt+←/→ lengthens or shortens it

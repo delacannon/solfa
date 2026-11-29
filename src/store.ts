@@ -7,6 +7,8 @@ import { splitHands, tidy, type Played } from './io/import/perform';
 import { isProject } from './io/files';
 import { migrateProject, migrateTicks } from './model/migrate';
 import { SPAN_NAMES, overNotes, pruneSpanners, spanNotes } from './model/spanners';
+import { PROPS, gcProps, propsOf, resetProps, writeProps, type ItemKind, type Props, type Scope } from './model/props';
+import { geometry } from './ui/geoCache';
 import { blankProject, defaultOpts, demoProject, harmonyExampleProject, lullabyStudyProject, quietPianoProject, twoPagePianoProject, emptyTrack, newFlow, newPlayer, partLayout, uid } from './model/factory';
 import { accompany, type Pattern } from './model/accompany';
 import { generateMelody, type Form, type Span } from './model/melody';
@@ -32,6 +34,8 @@ interface UIState {
   selDyn: string | null;
   /** selected line (slur, hairpin, octave line …) */
   selSpan: string | null;
+  /** where property edits go; null = by mode (Write: global, Engrave: this layout) */
+  propScope: Scope | null;
   /** a clicked empty spot: where input/popovers will act */
   spot: Caret | null;
   /** note-input caret (non-null = input active) */
@@ -148,6 +152,7 @@ export const useStore = create<State>()(
   sel: [],
   selDyn: null,
   selSpan: null,
+  propScope: null,
   spot: null,
   caret: null,
   lastInput: null,
@@ -221,7 +226,11 @@ const set = useStore.setState;
 /** Change the project as one undo step; `join` folds the change into the step just made. */
 function mutate(fn: (p: Project) => void, join = false) {
   set((s) => {
-    const next = produce(s.project, fn);
+    const next = produce(s.project, (d) => {
+      fn(d);
+      // overrides of items that are gone go with them
+      if (d.props) gcProps(d);
+    });
     if (next === s.project) return s;
     return join && s.past.length ? { project: next, future: [] } : { project: next, past: [...s.past.slice(-199), s.project], future: [] };
   });
@@ -274,6 +283,19 @@ function spanRange(s: State): { flowId: string; staffKey: string; from: number; 
   const from = s.caret ? at.pos : b.start;
   return { flowId: at.flowId, staffKey: at.staffKey, from, to: b.start + b.len, voice: s.caret ? s.voice : 0 };
 }
+
+/** What a property edit applies to: the selected notes, dynamic or line, with their kinds. */
+export function selectedItems(s: State): { id: string; kind: ItemKind }[] {
+  if (s.selSpan) {
+    const at = locateSpan(s.project, s.selSpan);
+    return at ? [{ id: at.sp.id, kind: at.sp.kind === 'slur' ? 'slur' : 'span' }] : [];
+  }
+  if (s.selDyn) return [{ id: s.selDyn, kind: 'dynamic' }];
+  return s.sel.map((id) => ({ id, kind: 'note' as const }));
+}
+
+/** Where property edits go now: the chosen scope, else global in Write mode and this layout in Engrave mode. */
+export const propScopeOf = (s: State): Scope => s.propScope ?? (s.mode === 'engrave' ? 'local' : 'global');
 
 export function locate(p: Project, id: string): Located | null {
   for (const flow of p.flows)
@@ -937,6 +959,57 @@ export const cmd = {
     if (next.from < 0 || next.to > total) return;
     mutate((p) => {
       Object.assign(locateSpan(p, at.sp.id)!.sp, next);
+    });
+  },
+  /* item properties */
+  setPropScope(scope: Scope | null) {
+    set({ propScope: scope });
+  },
+  /** Set (undefined clears) properties of every selected item: notes, a dynamic or a line. */
+  setProps(patch: Partial<Record<keyof Props, unknown>>, scope?: Scope) {
+    const s = get();
+    const ids = selectedItems(s).map((x) => x.id);
+    if (!ids.length) return toast('Select something first');
+    const where = scope ?? propScopeOf(s);
+    mutate((p) => writeProps(p, ids, patch, where, s.layoutId));
+  },
+  resetProps() {
+    const ids = selectedItems(get()).map((x) => x.id);
+    if (ids.length) mutate((p) => resetProps(p, ids));
+  },
+  /** Flip what is selected to the other side: stems of notes, a slur's curve. */
+  flip() {
+    const s = get();
+    const items = selectedItems(s);
+    if (!items.length) return;
+    const geo = geometry();
+    const where = propScopeOf(s);
+    mutate((p) => {
+      for (const it of items) {
+        const own = propsOf(s.project, s.layoutId, it.id);
+        if (it.kind === 'note') {
+          const drawn = geo.bars.flatMap((b) => b.tokens).find((t) => t.evId === it.id)?.up;
+          const now = own.stem ?? (drawn === undefined ? 'up' : drawn ? 'up' : 'down');
+          writeProps(p, [it.id], { stem: now === 'up' ? 'down' : 'up' }, where, s.layoutId);
+        } else if (it.kind === 'slur') {
+          const drawn = geo.spans.find((x) => x.id === it.id)?.below;
+          const now = own.curve ?? (drawn ? 'down' : 'up');
+          writeProps(p, [it.id], { curve: now === 'up' ? 'down' : 'up' }, where, s.layoutId);
+        }
+      }
+    });
+  },
+  /** Engrave mode: move the selected items by engraving units (10 to a staff space). */
+  nudge(dx: number, dy: number) {
+    const s = get();
+    const items = selectedItems(s).filter((x) => PROPS.some((p) => p.key === (dx ? 'dx' : 'dy') && p.kinds.includes(x.kind)));
+    if (!items.length) return;
+    const where = s.propScope ?? 'local';
+    mutate((p) => {
+      for (const it of items) {
+        const own = propsOf(p, s.layoutId, it.id);
+        writeProps(p, [it.id], dx ? { dx: Math.round(((own.dx ?? 0) + dx) * 10) / 10 } : { dy: Math.round(((own.dy ?? 0) + dy) * 10) / 10 }, where, s.layoutId);
+      }
     });
   },
   /** Change a property of the selected line (hairpin direction, ottava size, text …). */

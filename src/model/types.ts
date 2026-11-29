@@ -13,6 +13,8 @@ export const GRID = val(128);
 /** Ticks per quarter of the first file format (version 1). */
 export const TPQ_V1 = 96;
 
+import type { ProjectProps } from './props';
+
 /** step: 0 = C … 6 = B. alter: semitone offset (-2..2). octave: scientific (C4 = middle C). */
 export interface Pitch {
   step: number;
@@ -225,6 +227,8 @@ export interface Project {
   players: Player[];
   flows: Flow[];
   layouts: Layout[];
+  /** per-item overrides (stem direction, offsets …), global and per layout */
+  props?: ProjectProps;
 }
 
 export type Mode = 'setup' | 'write' | 'engrave' | 'play' | 'print';

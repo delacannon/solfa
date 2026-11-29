@@ -946,6 +946,14 @@ input[type='range']:hover::-webkit-slider-thumb {
   color: var(--text);
   box-shadow: 0 0 0 1px var(--line-strong);
 }
+.row-2 {
+  display: flex;
+  gap: 8px;
+}
+.row-2 .btn {
+  flex: 1;
+}
+
 .check {
   display: flex;
   align-items: center;

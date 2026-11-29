@@ -7,6 +7,7 @@ import { GRID, type Clef, type Pitch } from '../model/types';
 import { activeLayout, anchor, cmd, useStore, type Caret } from '../store';
 import { ContextMenu, type MenuState } from './ContextMenu';
 import { DURS, Glyph, Kbd } from './bits';
+import { setGeometry } from './geoCache';
 import { Popover } from './Popover';
 
 interface Mark {
@@ -96,6 +97,7 @@ export function ScoreView({ interactive = true, guides = false }: { interactive?
       }
     });
     setGeo({ bars, spans });
+    setGeometry({ bars, spans });
   }, [plan, project]);
 
   // selection colouring lives outside the engraving pass → instant

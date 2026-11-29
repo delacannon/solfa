@@ -1,12 +1,14 @@
 import { OTTAVA_TEXT, spanLabel } from '../model/spanners';
+import { PROPS, commonProps, type ItemKind } from '../model/props';
 import { CornerDownLeft, Download, FileDown, FileMusic, FolderOpen, Printer, Spline, Link2 } from 'lucide-react';
+import { useMemo } from 'react';
 import { useShallow } from 'zustand/react/shallow';
 import { PAGES, dynGlyphs } from '../engine/layout';
 import { describeDynamic } from '../model/dynamics';
 import { keyLabel, pitchName, sortPitches } from '../model/pitch';
 import { barAt, barMap, tempoAtBar } from '../model/time';
 import { TPQ, type Artic, type Dynamic, type LayoutOptions, type PageSize } from '../model/types';
-import { activeFlow, activeLayout, anchor, cmd, locate, locateSpan, staffInfo, useStore, type PopKind } from '../store';
+import { activeFlow, activeLayout, anchor, cmd, locate, locateSpan, propScopeOf, selectedItems, staffInfo, useStore, type PopKind } from '../store';
 import { file } from './actions';
 import { DURS, Field, G, Glyph, Kbd, Tool, durName } from './bits';
 import { Progression } from './Progression';
@@ -146,6 +148,7 @@ export function WriteInspector() {
   const flow = useStore((s) => activeFlow(s));
   const bars = barMap(flow);
   const here = a ? barAt(bars, Math.min(a.pos, bars[bars.length - 1].start)) : bars[0];
+  const hasSel = useStore((s) => s.sel.length > 0 || !!s.selDyn || !!s.selSpan);
   const first = sel[0] ? locate(project, sel[0]) : null;
   let dyn: { d: Dynamic; key: string } | null = null;
   if (selDyn) for (const [key, t] of Object.entries(flow.tracks)) for (const d of t.dynamics) if (d.id === selDyn) dyn = { d, key };
@@ -275,6 +278,7 @@ export function WriteInspector() {
         </div>
       </section>
 
+      {hasSel && <Properties />}
       <Progression />
       <section>
         <h3>Keys worth knowing</h3>
@@ -288,6 +292,87 @@ export function WriteInspector() {
         </ul>
       </section>
     </aside>
+  );
+}
+
+/** Per-item overrides of the engraver's choices, for whatever is selected. */
+export function Properties() {
+  const project = useStore((s) => s.project);
+  const layoutId = useStore((s) => s.layoutId);
+  const scope = useStore((s) => propScopeOf(s));
+  const explicit = useStore((s) => s.propScope);
+  const sel = useStore((s) => s.sel);
+  const selDyn = useStore((s) => s.selDyn);
+  const selSpan = useStore((s) => s.selSpan);
+  const items = useMemo(() => selectedItems(useStore.getState()), [sel, selDyn, selSpan, project]);
+  if (!items.length) return null;
+  const kinds = new Set<ItemKind>(items.map((x) => x.kind));
+  const specs = PROPS.filter((sp) => items.every((x) => sp.kinds.includes(x.kind)));
+  const ids = items.map((x) => x.id);
+  const set = commonProps(project, layoutId, ids, scope);
+  const eff = commonProps(project, layoutId, ids, 'effective');
+  if (!specs.length) return null;
+  return (
+    <section>
+      <h3>Properties</h3>
+      <Field label="Apply to" value="">
+        <div className="seg" title="Globally: every layout. This layout: the one on screen (parts differ from the score this way)">
+          <button className={scope === 'global' ? 'on' : ''} onClick={() => cmd.setPropScope(explicit === 'global' ? null : 'global')}>
+            Globally
+          </button>
+          <button className={scope === 'local' ? 'on' : ''} onClick={() => cmd.setPropScope(explicit === 'local' ? null : 'local')}>
+            This layout
+          </button>
+        </div>
+      </Field>
+      {specs.map((sp) => {
+        const val = set[sp.key];
+        const effective = eff[sp.key];
+        if (sp.type === 'enum')
+          return (
+            <Field key={sp.key} label={sp.label} value="">
+              <div className="seg">
+                {sp.options!.map((o) => (
+                  <button key={o.value} className={val === o.value ? 'on' : ''} onClick={() => cmd.setProps({ [sp.key]: val === o.value ? undefined : o.value })}>
+                    {o.label}
+                  </button>
+                ))}
+                <button className={val === undefined ? 'on' : ''} onClick={() => cmd.setProps({ [sp.key]: undefined })}>
+                  Auto
+                </button>
+              </div>
+            </Field>
+          );
+        if (sp.type === 'bool')
+          return (
+            <label key={sp.key} className="check">
+              <input type="checkbox" checked={!!effective} onChange={(e) => cmd.setProps({ [sp.key]: e.target.checked || undefined })} />
+              {sp.label}
+            </label>
+          );
+        return (
+          <Field key={sp.key} label={sp.label} value={typeof effective === 'number' ? `${effective}` : '0'}>
+            <input
+              type="range"
+              min={-40}
+              max={40}
+              step={0.5}
+              value={typeof effective === 'number' ? effective : 0}
+              onChange={(e) => cmd.setProps({ [sp.key]: Number(e.target.value) || undefined })}
+            />
+          </Field>
+        );
+      })}
+      <div className="row-2">
+        {(kinds.has('note') || kinds.has('slur')) && (
+          <button className="btn" onClick={() => cmd.flip()} title="Stems or a slur's curve to the other side">
+            Flip <Kbd>F</Kbd>
+          </button>
+        )}
+        <button className="btn" onClick={() => cmd.resetProps()}>Reset all</button>
+      </div>
+      <p className="readout-note">In Engrave mode the arrow keys move the selection; edits there stay in this layout.</p>
+    </section>
   );
 }
 
@@ -346,6 +431,7 @@ export function EngraveInspector() {
   const broken = flow.breaks.includes(bar);
   return (
     <aside className="inspector">
+      <Properties />
       <section>
         <h3>Page</h3>
         <PageControls opts={o} />

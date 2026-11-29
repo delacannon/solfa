@@ -26,6 +26,7 @@ import { staffKey, val, type Artic, type Clef, type Flow, type Instrument, type 
 import { VEX_DUR, notateStaff, type Token } from './notate';
 import { drawSpanners, type SpanGeo } from './spanners';
 import { ottavaAt } from '../model/spanners';
+import { propReader } from '../model/props';
 
 /* ───────────────────────── plan ───────────────────────── */
 
@@ -91,6 +92,8 @@ export interface Plan {
   barNumbers: boolean;
   transposed: boolean;
   staves: StaffRef[];
+  /** layout whose local properties apply */
+  layoutId: string;
 }
 
 export const PAGES: Record<PageSize, [number, number]> = {
@@ -267,7 +270,7 @@ export function computePlan(project: Project, layout: Layout): Plan {
     y += 20;
   });
 
-  return { pages, W, H, mmW, mmH, pxW, pxH, margin, staffDist, barNumbers: o.barNumbers, transposed: !!o.transposed, staves };
+  return { pages, W, H, mmW, mmH, pxW, pxH, margin, staffDist, barNumbers: o.barNumbers, transposed: !!o.transposed, staves, layoutId: layout.id };
 }
 
 /* ───────────────────────── geometry ───────────────────────── */
@@ -418,6 +421,8 @@ function tempoMark(svg: SVGSVGElement, x: number, y: number, label: string | und
 export function drawPage(plan: Plan, project: Project, pageIdx: number, host: HTMLElement): Geometry {
   host.innerHTML = '';
   const geo: Geometry = { bars: [], spans: [] };
+  // per-item overrides of this layout
+  const prop = propReader(project, plan.layoutId);
   const page = plan.pages[pageIdx];
   if (!page) return geo;
   const renderer = new Renderer(host as HTMLDivElement, Renderer.Backends.SVG);
@@ -545,7 +550,8 @@ export function drawPage(plan: Plan, project: Project, pageIdx: number, host: HT
         for (const tok of bar.tokens[si]) {
           const dur = VEX_DUR[tok.base] + 'd'.repeat(tok.dots) + (tok.rest ? 'r' : '');
           const ev = tok.evId ? evMaps[si].get(tok.evId) : undefined;
-          const stem = multi ? (tok.voice % 2 === 0 ? 1 : -1) : 0;
+          const own = ev ? prop(ev.id) : undefined;
+          const stem = own?.stem ? (own.stem === 'up' ? 1 : -1) : multi ? (tok.voice % 2 === 0 ? 1 : -1) : 0;
           let note: StaveNote;
           if (!ev) {
             note = new StaveNote({ keys: [!multi ? 'b/4' : stem > 0 ? 'f/5' : 'e/4'], duration: dur, alignCenter: !!tok.fullBar });
@@ -559,6 +565,11 @@ export function drawPage(plan: Plan, project: Project, pageIdx: number, host: HT
             });
             note = new StaveNote(stem ? { keys, duration: dur, clef, stemDirection: stem } : { keys, duration: dur, clef, autoStem: true });
             note.setAttribute('id', `${ev.id}_${tok.pos}`);
+            if (own?.dx) note.setXShift(own.dx);
+            if (own?.hidden) {
+              note.setStyle({ fillStyle: 'transparent', strokeStyle: 'transparent' });
+              note.setLedgerLineStyle({ strokeStyle: 'transparent' });
+            }
             const up = note.getStemDirection() > 0;
             for (const a of ev.artics ?? []) {
               if (a === 'fermata' ? !tok.tieNext : tok.first)
@@ -607,9 +618,34 @@ export function drawPage(plan: Plan, project: Project, pageIdx: number, host: HT
               }
               i = j;
             }
-          const beamable = list.filter((x) => !x.tok.rest || x.tok.base < val(4)).map((x) => x.note);
-          if (beamable.length)
-            beams.push(...Beam.generateBeams(beamable, multi ? { groups: groupsFor(list), stemDirection: v % 2 === 0 ? 1 : -1 } : { groups: groupsFor(list) }));
+          // beam properties: `break` starts a new group at a note, `none` leaves a note out
+          const beamOf = (x: { tok: Token }) => (x.tok.evId ? prop(x.tok.evId).beam : undefined);
+          const runs: { note: StaveNote; tok: Token }[][] = [[]];
+          for (const x of list.filter((y) => !y.tok.rest || y.tok.base < val(4))) {
+            const b = beamOf(x);
+            if ((b === 'break' || b === 'none') && runs[runs.length - 1].length) runs.push([]);
+            if (b !== 'none') runs[runs.length - 1].push(x);
+            if (b === 'none') runs.push([]);
+          }
+          for (const run of runs) {
+            if (run.length < 2) continue;
+            const made0 = Beam.generateBeams(
+              run.map((x) => x.note),
+              multi ? { groups: groupsFor(list), stemDirection: v % 2 === 0 ? 1 : -1 } : { groups: groupsFor(list) },
+            );
+            // a stem direction set on any note of a beamed group turns the whole group
+            for (const b of made0) {
+              const ns = b.getNotes() as StaveNote[];
+              const forced = run.find((x) => ns.includes(x.note) && x.tok.evId && prop(x.tok.evId).stem);
+              if (!forced) {
+                beams.push(b);
+                continue;
+              }
+              const dir = prop(forced.tok.evId!).stem === 'up' ? 1 : -1;
+              ns.forEach((n) => n.setStemDirection(dir));
+              beams.push(new Beam(ns));
+            }
+          }
         }
         Accidental.applyAccidentals(vs, keys[si]);
         // courtesy accidentals: a note back in the key right after a bar that altered it (in either hand) gets its sign once
@@ -646,7 +682,10 @@ export function drawPage(plan: Plan, project: Project, pageIdx: number, host: HT
           if (tok.rest) continue;
           const tieKey = `${si}:${tok.voice}`;
           if (tok.tiePrev) {
-            new StaveTie({ firstNote: pendingTie.get(tieKey) ?? null, lastNote: note }).setContext(ctx).draw();
+            const tie = new StaveTie({ firstNote: pendingTie.get(tieKey) ?? null, lastNote: note });
+            const side = tok.evId ? prop(tok.evId).tie : undefined;
+            if (side) tie.setDirection(side === 'up' ? -1 : 1);
+            if (!(tok.evId && prop(tok.evId).hidden)) tie.setContext(ctx).draw();
             pendingTie.delete(tieKey);
           }
           if (tok.tieNext) pendingTie.set(tieKey, note);
@@ -697,7 +736,9 @@ export function drawPage(plan: Plan, project: Project, pageIdx: number, host: HT
         for (const d of tracks[si]?.dynamics ?? []) {
           if (d.pos < info.start || d.pos >= info.start + info.len) continue;
           const low = tokens.reduce((m, t) => (Math.abs(t.pos - d.pos) < val(8) ? Math.max(m, t.y + t.h) : m), g.bottom);
-          text(svg, xAt(g, d.pos) + 4, Math.max(g.bottom + 32, low + 24), dynGlyphs(d.text), 't-dyn', 'middle', { dyn: d.id });
+          const own = prop(d.id);
+          if (own.hidden) continue;
+          text(svg, xAt(g, d.pos) + 4 + (own.dx ?? 0), Math.max(g.bottom + 32, low + 24) + (own.dy ?? 0), dynGlyphs(d.text), 't-dyn', 'middle', { dyn: d.id });
         }
       });
 
@@ -731,7 +772,7 @@ export function drawPage(plan: Plan, project: Project, pageIdx: number, host: HT
       const low = r.nStaves > 1 ? geo.bars.filter((b) => b.page === pageIdx && b.flowId === flow.id && b.staffKey === lowKey && b.sysTop === sys.y) : [];
       const floor = low.length ? Math.max(low[0].bottom + 8, ...low.flatMap((b) => b.tokens.map((t) => t.y + t.h))) : undefined;
       try {
-        drawSpanners(svg, { flowId: flow.id, staffKey: r.key, page: pageIdx, bars, xAt: at, floor }, tracks[si], geo.spans);
+        drawSpanners(svg, { flowId: flow.id, staffKey: r.key, page: pageIdx, bars, xAt: at, floor, prop }, tracks[si], geo.spans);
       } catch (err) {
         /* a line must never break the page */
         console.error(err);

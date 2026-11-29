@@ -1,4 +1,5 @@
 import { OTTAVA_TEXT } from '../model/spanners';
+import type { Props } from '../model/props';
 import type { Dynamic, Spanner, Track } from '../model/types';
 import type { BarGeo, TokenGeo } from './layout';
 
@@ -12,6 +13,8 @@ export interface SpanGeo {
   y: number;
   w: number;
   h: number;
+  /** a slur drawn under its notes (for flipping) */
+  below?: boolean;
 }
 
 const NS = 'http://www.w3.org/2000/svg';
@@ -42,6 +45,8 @@ export interface SystemStaff {
   xAt: (pos: number) => number;
   /** lowest ink of the instrument's bottom staff (a pedal line goes under the whole grand staff) */
   floor?: number;
+  /** per-item overrides */
+  prop?: (id: string) => Props;
 }
 
 const tokensIn = (st: SystemStaff, from: number, to: number) => st.bars.flatMap((b) => b.tokens).filter((t) => !t.rest && t.pos >= from && t.pos < to);
@@ -71,13 +76,16 @@ export function drawSpanners(svg: SVGSVGElement, st: SystemStaff, track: Track |
 
   for (const sp of track.spanners) {
     if (sp.to <= sysFrom || sp.from >= sysTo) continue;
+    const own = st.prop?.(sp.id) ?? {};
+    if (own.hidden) continue;
+    let below0: boolean | undefined;
     const starts = sp.from >= sysFrom;
     const ends = sp.to <= sysTo;
     const segFrom = Math.max(sp.from, sysFrom);
     const segTo = Math.min(sp.to, sysTo);
     let x0 = starts ? st.xAt(sp.from) : first.noteX - 4;
     let x1 = ends ? endX(sp.to) : last.x + last.w - 2;
-    const g = el(svg, 'g', { class: `span span-${sp.kind}`, 'data-span': sp.id });
+    const g = el(svg, 'g', { class: `span span-${sp.kind}`, 'data-span': sp.id, ...(own.dx || own.dy ? { transform: `translate(${own.dx ?? 0} ${own.dy ?? 0})` } : {}) });
     const toks = tokensIn(st, segFrom, segTo).filter((t) => (sp.voice ?? 0) === t.voice || !['slur', 'gliss', 'trill'].includes(sp.kind));
     const highest = Math.min(top, ...toks.map((t) => t.y));
     const lowest = Math.max(bottom, ...toks.map((t) => t.y + t.h));
@@ -167,7 +175,8 @@ export function drawSpanners(svg: SVGSVGElement, st: SystemStaff, track: Track |
         const b = ends ? notes[notes.length - 1] : undefined;
         if (a && b && a.evId === b.evId && starts && ends) break;
         // upper voice above, lower voice below; one voice: on the notehead side of most stems
-        const below = multi ? (sp.voice ?? 0) % 2 === 1 : notes.filter((t) => t.up).length >= notes.length / 2;
+        const below = own.curve ? own.curve === 'down' : multi ? (sp.voice ?? 0) % 2 === 1 : notes.filter((t) => t.up).length >= notes.length / 2;
+        below0 = below;
         const endY = (t: TokenGeo) => (below ? (t.up === false ? t.y + t.h + 3 : (t.headBottom ?? t.y + t.h) + 6) : t.up ? t.y - 3 : (t.headTop ?? t.y) - 6);
         const sx0 = a ? a.x + a.w / 2 : x0;
         const sx1 = b ? b.x + b.w / 2 : x1;
@@ -200,7 +209,8 @@ export function drawSpanners(svg: SVGSVGElement, st: SystemStaff, track: Track |
     const [bx0, by0, bx1, by1] = box;
     // a generous invisible box makes thin lines easy to click
     el(g, 'rect', { class: 'hit', x: bx0 - 2, y: by0 - 3, width: bx1 - bx0 + 4, height: by1 - by0 + 6, fill: 'transparent' });
-    out.push({ id: sp.id, flowId: st.flowId, staffKey: st.staffKey, page: st.page, x: bx0, y: by0, w: bx1 - bx0, h: by1 - by0 });
+    const [ox, oy] = [own.dx ?? 0, own.dy ?? 0];
+    out.push({ id: sp.id, flowId: st.flowId, staffKey: st.staffKey, page: st.page, x: bx0 + ox, y: by0 + oy, w: bx1 - bx0, h: by1 - by0, ...(below0 !== undefined ? { below: below0 } : {}) });
   }
 }
 
