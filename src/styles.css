@@ -404,14 +404,14 @@ button:disabled {
 }
 .rail .tip {
   position: fixed;
-  left: 64px;
-  top: auto;
-  transform: translate(-4px, 0);
-  margin-top: -2px;
+  left: calc(var(--tool-x, 54px) + 10px);
+  top: var(--tool-y, 50%);
+  transform: translate(-4px, -50%);
+  margin-top: 0;
 }
 .rail .tool:hover .tip,
 .rail .tool:focus-visible .tip {
-  transform: translate(0, 0);
+  transform: translate(0, -50%);
 }
 .rail-sep {
   width: 22px;

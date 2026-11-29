@@ -67,8 +67,28 @@ interface ToolProps extends ButtonHTMLAttributes<HTMLButtonElement> {
 }
 /** Square icon button with an instant tooltip that teaches the shortcut. */
 export function Tool({ tip, keys, on, side = 'right', children, className = '', ...rest }: ToolProps) {
+  // fixed-position tooltips (the scrolling rail) anchor to the button's live viewport position
+  const place = (el: HTMLButtonElement) => {
+    const r = el.getBoundingClientRect();
+    el.style.setProperty('--tool-x', `${r.right}px`);
+    el.style.setProperty('--tool-y', `${r.top + r.height / 2}px`);
+  };
   return (
-    <button {...rest} className={`tool ${on ? 'on' : ''} ${className}`} aria-label={tip} aria-pressed={on} data-side={side}>
+    <button
+      {...rest}
+      className={`tool ${on ? 'on' : ''} ${className}`}
+      aria-label={tip}
+      aria-pressed={on}
+      data-side={side}
+      onMouseEnter={(e) => {
+        place(e.currentTarget);
+        rest.onMouseEnter?.(e);
+      }}
+      onFocus={(e) => {
+        place(e.currentTarget);
+        rest.onFocus?.(e);
+      }}
+    >
       {children}
       <span className="tip" role="tooltip">
         {tip}
