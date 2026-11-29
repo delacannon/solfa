@@ -259,6 +259,50 @@ describe('endings, marks and multi-bar rests', () => {
     ]);
   });
 
+  it('plays D.S. al Coda: cut at the jump, back to the segno, To Coda, then the coda', () => {
+    const f = demoProject().flows[0];
+    const q = TPQ;
+    f.jumps = [
+      { id: 's', bar: 1, kind: 'segno' },
+      { id: 't', bar: 3, kind: 'toCoda' },
+      { id: 'j', bar: 5, kind: 'dsCoda' },
+      { id: 'c', bar: 6, kind: 'coda' },
+    ];
+    const bars = barMap(f);
+    expect(playOrder(f, bars)).toEqual([
+      { from: 0, to: 24 * q },
+      { from: 4 * q, to: 16 * q },
+      { from: 24 * q, to: flowLength(bars) },
+    ]);
+  });
+
+  it('plays D.C. al Fine', () => {
+    const f = demoProject().flows[0];
+    const q = TPQ;
+    f.jumps = [
+      { id: 'f', bar: 2, kind: 'fine' },
+      { id: 'j', bar: 5, kind: 'dcFine' },
+    ];
+    expect(playOrder(f, barMap(f))).toEqual([
+      { from: 0, to: 24 * q },
+      { from: 0, to: 12 * q },
+    ]);
+  });
+
+  it('round-trips jumps through MusicXML', () => {
+    const src = demoProject();
+    const f = src.flows[0];
+    f.jumps = [
+      { id: 's', bar: 1, kind: 'segno' },
+      { id: 't', bar: 3, kind: 'toCoda' },
+      { id: 'j', bar: 5, kind: 'dsCoda' },
+      { id: 'c', bar: 6, kind: 'coda' },
+      { id: 'e', bar: 7, kind: 'fine' },
+    ];
+    const { project } = buildProject(parseMusicXml(toMusicXml(src, f)));
+    expect(project.flows[0].jumps?.map((j) => [j.bar, j.kind])).toEqual(f.jumps.map((j) => [j.bar, j.kind]));
+  });
+
   it('round-trips endings and rehearsal marks through MusicXML', () => {
     const src = demoProject();
     const f = src.flows[0];

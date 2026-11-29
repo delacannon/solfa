@@ -137,5 +137,32 @@ export function playOrder(flow: Flow, bars: BarInfo[]): { from: number; to: numb
   }
   const total = flowLength(bars);
   if (segStart < total) segs.push({ from: segStart, to: total });
-  return segs.filter((s) => s.to > s.from);
+  const base = segs.filter((s) => s.to > s.from);
+
+  /* D.C. / D.S.: cut at the instruction, replay from the top or the segno, honour Fine / To Coda → Coda */
+  const jumps = flow.jumps ?? [];
+  const jump = jumps.find((j) => j.kind.startsWith('dc') || j.kind.startsWith('ds'));
+  if (!jump || jump.bar >= bars.length) return base;
+  const at = (kind: string) => jumps.find((j) => j.kind === kind && j.bar < bars.length);
+  const cutAt = bars[jump.bar].start + bars[jump.bar].len;
+  const out: { from: number; to: number }[] = [];
+  for (const s of base) {
+    if (s.from >= cutAt) continue;
+    out.push({ from: s.from, to: Math.min(s.to, cutAt) });
+    if (s.to >= cutAt) break;
+  }
+  const segno = at('segno');
+  const from = jump.kind.startsWith('ds') && segno ? bars[segno.bar].start : bars[bars[0]?.lead ? 1 : 0]?.start ?? 0;
+  const fine = at('fine');
+  const toCoda = at('toCoda');
+  const coda = at('coda');
+  if (jump.kind.endsWith('Coda') && toCoda && coda && coda.bar > toCoda.bar) {
+    const stop = bars[toCoda.bar].start + bars[toCoda.bar].len;
+    if (stop > from) out.push({ from, to: stop });
+    out.push({ from: bars[coda.bar].start, to: total });
+  } else {
+    const stop = jump.kind.endsWith('Fine') && fine ? bars[fine.bar].start + bars[fine.bar].len : total;
+    if (stop > from) out.push({ from, to: stop });
+  }
+  return out.filter((s) => s.to > s.from);
 }

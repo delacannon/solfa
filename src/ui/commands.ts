@@ -82,6 +82,18 @@ export function commands(): Command[] {
     { id: 'write.mark', title: 'Rehearsal mark at this bar…', group: 'Notations', keys: 'Shift A', run: write(() => cmd.openPopover('rehearsal')) },
     { id: 'write.ending1', title: '1st ending over the marked bars (on / off)', group: 'Notations', run: write(() => cmd.toggleEnding(1)) },
     { id: 'write.ending2', title: '2nd ending over the marked bars (on / off)', group: 'Notations', run: write(() => cmd.toggleEnding(2)) },
+    ...(
+      [
+        ['segno', 'Segno sign at this bar'],
+        ['coda', 'Coda sign at this bar'],
+        ['fine', 'Fine after this bar'],
+        ['toCoda', 'To Coda after this bar'],
+        ['dcFine', 'D.C. al Fine after this bar'],
+        ['dcCoda', 'D.C. al Coda after this bar'],
+        ['dsFine', 'D.S. al Fine after this bar'],
+        ['dsCoda', 'D.S. al Coda after this bar'],
+      ] as const
+    ).map(([kind, title]) => ({ id: `write.jump.${kind}`, title: `${title} (on / off)`, group: 'Notations', run: write(() => cmd.toggleJump(kind)) })),
     { id: 'write.repeat.start', title: 'Repeat barline: start at this bar (on / off)', group: 'Notations', run: write(() => cmd.toggleRepeat('start')) },
     { id: 'write.repeat.end', title: 'Repeat barline: end after this bar (on / off)', group: 'Notations', run: write(() => cmd.toggleRepeat('end')) },
     { id: 'view.transposed', title: 'Concert pitch / transposed pitch (this layout)', group: 'View', run: () => cmd.setOpt({ transposed: !activeLayout().opts.transposed }) },

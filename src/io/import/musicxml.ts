@@ -86,12 +86,26 @@ export function parseMusicXml(src: string): RawScore {
         }
       }
     }
-    for (const d of kids(m, 'direction'))
+    for (const d of kids(m, 'direction')) {
       for (const t of kids(d, 'direction-type')) {
         const r = str(t, 'rehearsal');
         if (r && !score.marks!.some((x) => x.bar === bar)) score.marks!.push({ bar, label: r });
+        if (kid(t, 'segno')) (score.jumps ??= []).push({ bar, kind: 'segno' });
+        if (kid(t, 'coda')) (score.jumps ??= []).push({ bar, kind: 'coda' });
       }
+      const snd = kid(d, 'sound');
+      if (snd) {
+        const words = kids(d, 'direction-type').map((t) => str(t, 'words')).join(' ').toLowerCase();
+        const toCoda = /coda/.test(words);
+        if (snd.getAttribute('fine')) (score.jumps ??= []).push({ bar, kind: 'fine' });
+        else if (snd.getAttribute('tocoda')) (score.jumps ??= []).push({ bar, kind: 'toCoda' });
+        else if (snd.getAttribute('dacapo')) (score.jumps ??= []).push({ bar, kind: toCoda ? 'dcCoda' : 'dcFine' });
+        else if (snd.getAttribute('dalsegno')) (score.jumps ??= []).push({ bar, kind: toCoda ? 'dsCoda' : 'dsFine' });
+      }
+    }
   });
+  // signs noted by <sound> on the same direction as the sign itself stay single
+  if (score.jumps) score.jumps = score.jumps.filter((j, i, a) => a.findIndex((q) => q.bar === j.bar && q.kind === j.kind) === i);
   // an ending never closed runs to its own bar
   for (const [, open] of openEnding) score.endings!.push({ ...open, to: open.from + 1 });
   const grid = barStarts(score.meters, score.bars, score.pickup);

@@ -136,6 +136,30 @@ export interface Ending {
   pass: number;
 }
 
+/**
+ * Repeat navigation. Markers sit at a bar: `segno` and `coda` at its start, `fine` and `toCoda`
+ * at its end. A `dc*` / `ds*` instruction is read at the end of its bar: back to the top (or the
+ * segno), then play to the Fine, or to the To-Coda sign and on from the Coda.
+ */
+export type JumpKind = 'segno' | 'coda' | 'fine' | 'toCoda' | 'dcFine' | 'dcCoda' | 'dsFine' | 'dsCoda';
+export interface Jump {
+  id: string;
+  bar: number;
+  kind: JumpKind;
+}
+
+/** What each navigation item reads as on the page. */
+export const JUMP_TEXT: Record<JumpKind, string> = {
+  segno: 'Segno',
+  coda: 'Coda',
+  fine: 'Fine',
+  toCoda: 'To Coda',
+  dcFine: 'D.C. al Fine',
+  dcCoda: 'D.C. al Coda',
+  dsFine: 'D.S. al Fine',
+  dsCoda: 'D.S. al Coda',
+};
+
 /** A rehearsal mark: a boxed label at the start of a bar. */
 export interface Mark {
   id: string;
@@ -163,6 +187,8 @@ export interface Flow {
   endings?: Ending[];
   /** rehearsal marks */
   marks?: Mark[];
+  /** segno / coda markers and D.C. / D.S. instructions */
+  jumps?: Jump[];
 }
 
 /** `treble8vb`: treble clef sounding an octave lower (tenor voice). */

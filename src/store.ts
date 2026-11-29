@@ -17,7 +17,7 @@ import { instrument } from './model/instruments';
 import { clefCentre, diatonic, fromDiatonic, keyAlter, midiOf, nearest, spellInKey, transposeChromatic, transposeDiatonic } from './model/pitch';
 import { barAt, barLen, barMap, flowLength, tempoAtBar } from './model/time';
 import { baseClef, clefAt, plainClef, staffShift, toConcert, toWritten, writtenFifths } from './model/transpose';
-import { GRID, NOTE_SPANS, TPQ, VOICES, WHOLE, isPlainValue, staffKey, val, type Spanner, type Artic, type Clef, type Flow, type LayoutOptions, type Mode, type NoteEvent, type Pitch, type Player, type Project, type Track, type Tuplet } from './model/types';
+import { GRID, JUMP_TEXT, NOTE_SPANS, TPQ, VOICES, WHOLE, isPlainValue, staffKey, val, type JumpKind, type Spanner, type Artic, type Clef, type Flow, type LayoutOptions, type Mode, type NoteEvent, type Pitch, type Player, type Project, type Track, type Tuplet } from './model/types';
 
 export interface Caret {
   flowId: string;
@@ -1422,6 +1422,24 @@ export const cmd = {
       if (!f.endings.length) delete f.endings;
     });
     toast(`${pass === 1 ? '1st' : '2nd'} ending ${from === to - 1 ? `on bar ${from + 1}` : `over bars ${from + 1}–${to}`}`);
+  },
+  /** Place (or remove) a segno / coda / Fine / D.C. / D.S. item at the bar of the caret / spot. */
+  toggleJump(kind: JumpKind) {
+    const a = anchor();
+    if (!a) return toast('Click a bar first');
+    mutate((p) => {
+      const f = flowOf(p, a.flowId);
+      const bar = barAt(barMap(f), Math.min(a.pos, flowLength(barMap(f)) - 1)).index;
+      const had = f.jumps?.some((j) => j.bar === bar && j.kind === kind);
+      // one instruction of a kind per bar; a new D.C./D.S. replaces any other jump instruction
+      const isJump = kind.startsWith('dc') || kind.startsWith('ds');
+      f.jumps = [
+        ...(f.jumps ?? []).filter((j) => !(j.bar === bar && j.kind === kind) && !(isJump && (j.kind.startsWith('dc') || j.kind.startsWith('ds')))),
+        ...(had ? [] : [{ id: uid('j'), bar, kind }]),
+      ].sort((x, y) => x.bar - y.bar);
+      if (!f.jumps.length) delete f.jumps;
+    });
+    toast(`${JUMP_TEXT[kind]} ${kind === 'segno' || kind === 'coda' ? 'at' : 'after'} that bar`);
   },
   /** A rehearsal mark at the bar of the caret / spot; empty text removes it. */
   setMark(label: string) {

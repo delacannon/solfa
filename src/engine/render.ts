@@ -7,7 +7,7 @@ import { keyAlter, sortPitches } from '../model/pitch';
 import { ottavaAt } from '../model/spanners';
 import { barMap } from '../model/time';
 import { clefAt, staffShift, toWritten, writtenFifths } from '../model/transpose';
-import { val, type Artic, type Clef, type Flow, type NoteEvent, type Pitch, type Project } from '../model/types';
+import { JUMP_TEXT, val, type Artic, type Clef, type Flow, type NoteEvent, type Pitch, type Project } from '../model/types';
 import { dynGlyphs, xAt, type BarGeo, type Geometry, type Plan, type TokenGeo } from './layout';
 import type { Token } from './notate';
 import { drawSpanners } from './spanners';
@@ -704,6 +704,25 @@ export function drawPageSolfa(plan: Plan, project: Project, pageIdx: number, hos
       el(svg, 'rect', { x: b.x - 1, y: y - 15, width: w, height: 21, fill: 'none', stroke: INK, 'stroke-width': 1.4, rx: 2 });
       txt(svg, b.x - 1 + w / 2, y + 1, m.label, 't-mark', 'middle');
       shelves[0].add(b.x - 2, b.x + w, y - 17, y + 6);
+    }
+
+    /* segno, coda, Fine, D.C. / D.S.: signs at bar starts, instructions right-aligned at bar ends */
+    for (const j of flow.jumps ?? []) {
+      const b = topBars().find((q) => q.bar === j.bar);
+      if (!b) continue;
+      const sign = j.kind === 'segno' ? '\ue047' : j.kind === 'coda' ? '\ue048' : null;
+      if (sign) {
+        const y = Math.min(sys.y - 26, shelves[0].aboveAt(b.x - 2, b.x + 24) - 12);
+        glyph(svg, b.x + 2, y, sign);
+        shelves[0].add(b.x - 2, b.x + 24, y - 20, y + 4);
+      } else {
+        const label = JUMP_TEXT[j.kind];
+        const xr = b.x + b.w - 4;
+        const wGuess = label.length * 7.5;
+        const y = Math.min(sys.y - 24, shelves[0].aboveAt(xr - wGuess, xr) - 10);
+        txt(svg, xr, y, label, 't-jump', 'end');
+        shelves[0].add(xr - wGuess, xr, y - 14, y + 4);
+      }
     }
 
     /* lyrics: one row per staff, under the system's whole ink profile */

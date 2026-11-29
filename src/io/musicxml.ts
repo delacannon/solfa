@@ -4,6 +4,7 @@ import { STEP_NAMES, sortPitches } from '../model/pitch';
 import { barMap, gcd } from '../model/time';
 import { clefAt } from '../model/transpose';
 import { spanNotes } from '../model/spanners';
+import { JUMP_TEXT } from '../model/types';
 import { TPQ, VOICES, val, type Clef, type Flow, type Pitch, type Project, type Spanner, type Tuplet } from '../model/types';
 
 const TYPE: Record<number, string> = Object.fromEntries(
@@ -52,6 +53,16 @@ export function toMusicXml(project: Project, flow: Flow): string {
         );
       const mark = pi === 0 ? flow.marks?.find((m) => m.bar === b.index) : undefined;
       if (mark) x.push(`<direction placement="above"><direction-type><rehearsal>${esc(mark.label)}</rehearsal></direction-type></direction>`);
+      if (pi === 0)
+        for (const j of flow.jumps?.filter((q) => q.bar === b.index) ?? []) {
+          if (j.kind === 'segno') x.push('<direction placement="above"><direction-type><segno/></direction-type><sound segno="segno"/></direction>');
+          else if (j.kind === 'coda') x.push('<direction placement="above"><direction-type><coda/></direction-type><sound coda="coda"/></direction>');
+          else {
+            const sound =
+              j.kind === 'fine' ? 'fine="yes"' : j.kind === 'toCoda' ? 'tocoda="coda"' : j.kind.startsWith('dc') ? 'dacapo="yes"' : 'dalsegno="segno"';
+            x.push(`<direction placement="above"><direction-type><words>${JUMP_TEXT[j.kind]}</words></direction-type><sound ${sound}/></direction>`);
+          }
+        }
       const clefNow = ins.staves.map((c, i) => clefAt(flow.tracks[`${pl.id}:${i}`], b.index, c));
       const clefChange = b.index > 0 && ins.staves.some((c, i) => clefNow[i] !== clefAt(flow.tracks[`${pl.id}:${i}`], b.index - 1, c));
       if (b.index === 0 || b.meterChange || b.keyChange || clefChange) {
