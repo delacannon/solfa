@@ -1,6 +1,6 @@
 {
   "name": "solfa",
-  "version": "0.2.0",
+  "version": "0.3.0",
   "description": "Free, open-source music notation editor in the browser",
   "homepage": "https://delacannon.github.io/solfa/",
   "repository": {
