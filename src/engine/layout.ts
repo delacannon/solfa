@@ -1,5 +1,5 @@
 import { instrument } from '../model/instruments';
-import { keyAlter } from '../model/pitch';
+import { colExtra } from './spacing';
 import { barMap, type BarInfo } from '../model/time';
 import { baseClef, staffShift, toWritten, writtenFifths } from '../model/transpose';
 import { WHOLE, staffKey, val, type Clef, type Flow, type Instrument, type Interval, type Layout, type NoteEvent, type PageSize, type Project } from '../model/types';
@@ -101,15 +101,9 @@ function naturalWidth(tokens: Token[][], info: BarInfo, spacing: number, evs: Ma
   for (const staff of tokens)
     for (const t of staff) {
       if (t.fullBar) continue;
-      let extra = cols.get(t.pos - info.start) ?? 0;
       const ev = t.evId ? evs.get(t.evId) : undefined;
-      if (ev) {
-        if (ev.pitches.some((p) => p.alter !== keyAlter(info.fifths, p.step))) extra = Math.max(extra, 7);
-        if (ev.lyric && t.first) extra = Math.max(extra, ev.lyric.length * 3.2);
-        if (ev.pitches.length > 2) extra = Math.max(extra, 3);
-        if (ev.graces?.length && t.first) extra += 6 + ev.graces.length * 11;
-      }
-      cols.set(t.pos - info.start, extra);
+      const extra = ev ? colExtra(ev, info.fifths, t.first) : 0;
+      cols.set(t.pos - info.start, Math.max(cols.get(t.pos - info.start) ?? 0, extra));
     }
   if (!cols.size) return 70 * spacing;
   const xs = [...cols.keys()].sort((a, b) => a - b);

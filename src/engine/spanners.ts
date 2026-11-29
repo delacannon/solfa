@@ -49,6 +49,10 @@ export interface SystemStaff {
   prop?: (id: string) => Props;
   /** baseline of the lowest lyric row on this staff in this system — hairpins and pedal lines go under it */
   textFloor?: number;
+  /** the staff's ink profile, when the renderer kept one */
+  sky?: { aboveAt(x0: number, x1: number): number; belowAt(x0: number, x1: number): number };
+  /** where the dynamic at a position was drawn (baseline), to line hairpins up with their ends */
+  dynY?: (pos: number) => number | undefined;
 }
 
 const tokensIn = (st: SystemStaff, from: number, to: number) => st.bars.flatMap((b) => b.tokens).filter((t) => !t.rest && t.pos >= from && t.pos < to);
@@ -89,8 +93,8 @@ export function drawSpanners(svg: SVGSVGElement, st: SystemStaff, track: Track |
     let x1 = ends ? endX(sp.to) : last.x + last.w - 2;
     const g = el(svg, 'g', { class: `span span-${sp.kind}`, 'data-span': sp.id, ...(own.dx || own.dy ? { transform: `translate(${own.dx ?? 0} ${own.dy ?? 0})` } : {}) });
     const toks = tokensIn(st, segFrom, segTo).filter((t) => (sp.voice ?? 0) === t.voice || !['slur', 'gliss', 'trill'].includes(sp.kind));
-    const highest = Math.min(top, ...toks.map((t) => t.y));
-    const lowest = Math.max(bottom, ...toks.map((t) => t.y + t.h));
+    const highest = st.sky ? st.sky.aboveAt(x0, x1) : Math.min(top, ...toks.map((t) => t.y));
+    const lowest = st.sky ? st.sky.belowAt(x0, x1) : Math.max(bottom, ...toks.map((t) => t.y + t.h));
     let box: [number, number, number, number] | null = null;
 
     switch (sp.kind) {
@@ -100,7 +104,8 @@ export function drawSpanners(svg: SVGSVGElement, st: SystemStaff, track: Track |
         if (ends && dynAt(sp.to)) x1 = st.xAt(sp.to) - 14;
         if (x1 - x0 < 8) x1 = x0 + 8;
         // the same line the dynamics sit on, centred on their glyphs, under any lyrics
-        const y = Math.max(bottom + 32, lowest + 24, (st.textFloor ?? -Infinity) + 16) - 6;
+        const marked = st.dynY?.(sp.from) ?? st.dynY?.(sp.to);
+        const y = marked !== undefined ? marked - 10 : Math.max(bottom + 32, lowest + 24, (st.textFloor ?? -Infinity) + 16) - 6;
         const frac = (p: number) => (sp.to > sp.from ? (p - sp.from) / (sp.to - sp.from) : 1);
         const open = (p: number) => HAIRPIN * (sp.cresc ? frac(p) : 1 - frac(p));
         const [h0, h1] = [open(segFrom), open(segTo)];

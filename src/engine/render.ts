@@ -12,6 +12,7 @@ import { dynGlyphs, xAt, type BarGeo, type Geometry, type Plan, type TokenGeo } 
 import type { Token } from './notate';
 import { drawSpanners } from './spanners';
 import { ACCIDENTAL, FLAG_FOR, GLYPH, HEAD_FOR, REST_FOR, RULE, gw } from './smufl';
+import { Skyline, colExtra } from './spacing';
 
 const NS = 'http://www.w3.org/2000/svg';
 const INK = '#1b1712';
@@ -122,8 +123,11 @@ export function drawPageSolfa(plan: Plan, project: Project, pageIdx: number, hos
     const staffTop = (i: number) => sys.y + (sys.tops?.[i] ?? i * plan.staffDist);
     const sysBottom = staffTop(refs.length - 1) + 40;
     const pendingTie = new Map<string, Laid>();
-    /** lowest lyric baseline per staff key, for the spanner pass */
-    const lyricFloor = new Map<string, number>();
+    /** the ink profile of each staff across the system */
+    const shelves = refs.map((_, si) => new Skyline(staffTop(si), staffTop(si) + 40));
+    /** lyrics and dynamics wait until the system's ink is complete, then sit under it */
+    const lyricQ: { si: number; x: number; text: string }[] = [];
+    const dynQ: { si: number; gBar: BarGeo; d: { id: string; pos: number; text: string }; dx: number; dy: number }[] = [];
 
     sys.bars.forEach((bar) => {
       const { info } = bar;
@@ -221,14 +225,9 @@ export function drawPageSolfa(plan: Plan, project: Project, pageIdx: number, hos
       bar.tokens.forEach((staffToks, si) =>
         staffToks.forEach((t) => {
           if (t.fullBar) return;
-          let extra = cols.get(t.pos) ?? 0;
           const ev = t.evId ? evMaps[si].get(t.evId) : undefined;
-          if (ev) {
-            if (ev.pitches.some((p) => p.alter !== keyAlter(info.fifths, p.step))) extra = Math.max(extra, 11);
-            if (ev.lyric && t.first) extra = Math.max(extra, ev.lyric.length * 3.2);
-            if (ev.graces?.length && t.first) extra = Math.max(extra, 6 + ev.graces.length * 13);
-          }
-          cols.set(t.pos, extra);
+          const extra = ev ? colExtra(ev, info.fifths, t.first) : 0;
+          cols.set(t.pos, Math.max(cols.get(t.pos) ?? 0, extra));
         }),
       );
       const order = [...cols.keys()].sort((a, b) => a - b);
@@ -507,33 +506,32 @@ export function drawPageSolfa(plan: Plan, project: Project, pageIdx: number, hos
                 line(svg, cx + lw / 2 + 4, yB, x1, yB, 1.2);
                 line(svg, x1, yB, x1, yB - hook, 1.2);
                 glyph(svg, cx - lw / 2, yB + 5, label);
+                shelves[si].add(x0, x1, yB - 8, yB + 8);
               }
               i = j;
             }
         }
 
-        /* articulations + lyrics */
-        let lyricBase: number | null = null;
+        /* articulations; lyrics queue for the end of the system */
         for (const l of laids) {
           if (!l.ev || !l.tok.first) continue;
           const top = staffTop(si);
           for (const a of l.ev.artics ?? []) {
             if (a === 'fermata') {
-              if (!l.tok.tieNext) glyph(svg, l.x - 2, Math.min(top - 12, Math.min(...l.heads.map((h) => h.y)) - 15), GLYPH.fermataAbove);
+              if (!l.tok.tieNext) {
+                const y = Math.min(top - 12, Math.min(...l.heads.map((h) => h.y)) - 15);
+                glyph(svg, l.x - 2, y, GLYPH.fermataAbove);
+                shelves[si].add(l.x - 4, l.x + 12, y - 12, y);
+              }
               continue;
             }
             const aboveNote = !l.up;
             const yHead = aboveNote ? Math.min(...l.heads.map((h) => h.y)) : Math.max(...l.heads.map((h) => h.y));
             const yA = aboveNote ? Math.min(yHead - 12, top - 8) : Math.max(yHead + 15, top + 52);
             glyph(svg, l.x + l.headW / 2 - gw(ARTIC_GLYPH[a][0]) / 2, yA, ARTIC_GLYPH[a][aboveNote ? 0 : 1]);
+            shelves[si].add(l.x - 2, l.x + l.headW + 2, yA - 10, yA + 2);
           }
-          if (l.ev.lyric) {
-            // under the lowest ink of this bar's staff, and on one line for the whole bar
-            const low = Math.max(staffTop(si) + 40, ...laids.flatMap((q) => [...q.heads.map((h) => h.y + 6), q.tip ?? -Infinity]));
-            lyricBase = low + 20;
-            lyricFloor.set(r.key, Math.max(lyricFloor.get(r.key) ?? -Infinity, lyricBase));
-            txt(svg, l.x + l.headW / 2, lyricBase, l.ev.lyric, 't-lyric', 'middle');
-          }
+          if (l.ev.lyric) lyricQ.push({ si, x: l.x + l.headW / 2, text: l.ev.lyric });
         }
 
         /* ties */
@@ -592,16 +590,14 @@ export function drawPageSolfa(plan: Plan, project: Project, pageIdx: number, hos
           tuplets: (track?.tuplets ?? []).filter((t) => t.pos >= info.start && t.pos < info.start + info.len).map((t) => ({ pos: t.pos, span: t.span, voice: t.voice })),
         };
         geo.bars.push(gBar);
+        for (const t of tokens) shelves[si].add(t.x - 4, t.x + t.w + 4, t.y, t.y + t.h);
 
-        /* dynamics */
+        /* dynamics: queued, placed from the finished skyline */
         for (const d of track?.dynamics ?? []) {
           if (d.pos < info.start || d.pos >= info.start + info.len) continue;
           const own = prop(d.id);
           if (own.hidden) continue;
-          const low = tokens.reduce((m, t) => (Math.abs(t.pos - d.pos) < val(8) ? Math.max(m, t.y + t.h) : m), gBar.bottom);
-          // below the lyric row when the bar has one
-          const y = Math.max(gBar.bottom + 32, low + 24, lyricBase !== null ? lyricBase + 16 : -Infinity);
-          txt(svg, xAt(gBar, d.pos) + 4 + (own.dx ?? 0), y + (own.dy ?? 0), dynGlyphs(d.text), 't-dyn', 'middle', { dyn: d.id });
+          dynQ.push({ si, gBar, d, dx: own.dx ?? 0, dy: own.dy ?? 0 });
         }
       });
 
@@ -621,6 +617,27 @@ export function drawPageSolfa(plan: Plan, project: Project, pageIdx: number, hos
       }
       if (bar.first && info.index > 0 && plan.barNumbers) txt(svg, bar.x + 16, sys.y - 16, String(info.number), 't-barno');
     });
+
+    /* lyrics: one row per staff, under the system's whole ink profile */
+    const x0all = sys.bars[0]?.x ?? sys.x;
+    const x1all = sys.bars.length ? sys.bars[sys.bars.length - 1].x + sys.bars[sys.bars.length - 1].w : sys.x;
+    const lyricFloor = new Map<string, number>();
+    for (const si of new Set(lyricQ.map((q) => q.si))) {
+      const base = shelves[si].belowAt(x0all, x1all) + 16;
+      for (const q of lyricQ) if (q.si === si) txt(svg, q.x, base, q.text, 't-lyric', 'middle');
+      shelves[si].add(x0all, x1all, base - 10, base + 4);
+      lyricFloor.set(refs[si].key, base);
+    }
+
+    /* dynamics: under the local ink (and any lyric row) */
+    const dynRow = new Map<string, number>();
+    for (const q of dynQ) {
+      const x = xAt(q.gBar, q.d.pos) + 4;
+      const y = Math.max(q.gBar.bottom + 32, shelves[q.si].belowAt(x - 16, x + 16) + 22) + q.dy;
+      txt(svg, x + q.dx, y, dynGlyphs(q.d.text), 't-dyn', 'middle', { dyn: q.d.id });
+      shelves[q.si].add(x - 12, x + 12, y - 12, y + 4);
+      dynRow.set(`${refs[q.si].key}@${q.d.pos}`, y);
+    }
 
     /* harmony labels */
     for (const h of flow.harmony ?? []) {
@@ -673,7 +690,8 @@ export function drawPageSolfa(plan: Plan, project: Project, pageIdx: number, hos
       const low = r.nStaves > 1 ? geo.bars.filter((b) => b.page === pageIdx && b.flowId === flow.id && b.staffKey === lowKey && b.sysTop === sys.y) : [];
       const floor = low.length ? Math.max(low[0].bottom + 8, ...low.flatMap((b) => b.tokens.map((t) => t.y + t.h))) : undefined;
       try {
-        drawSpanners(svg, { flowId: flow.id, staffKey: r.key, page: pageIdx, bars, xAt: at, floor, prop, textFloor: lyricFloor.get(r.key) }, tracks[si], geo.spans);
+        const dynY = (pos: number) => dynRow.get(`${r.key}@${pos}`);
+        drawSpanners(svg, { flowId: flow.id, staffKey: r.key, page: pageIdx, bars, xAt: at, floor, prop, textFloor: lyricFloor.get(r.key), sky: shelves[si], dynY }, tracks[si], geo.spans);
       } catch (err) {
         console.error(err);
       }
