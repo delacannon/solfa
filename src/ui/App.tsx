@@ -235,6 +235,9 @@ function StatusBar() {
             </button>
           </span>
         )}
+        <a className="status-version" href="https://github.com/delacannon/solfa/releases" target="_blank" rel="noreferrer" title="Solfa version">
+          v{__APP_VERSION__}
+        </a>
       </span>
     </footer>
   );

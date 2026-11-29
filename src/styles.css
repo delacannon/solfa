@@ -1670,6 +1670,14 @@ input[type='checkbox'] {
 .status-armed {
   color: var(--accent);
 }
+.status-version {
+  color: inherit;
+  opacity: 0.55;
+  text-decoration: none;
+}
+.status-version:hover {
+  opacity: 1;
+}
 .zoom {
   display: flex;
   align-items: center;
