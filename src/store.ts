@@ -999,6 +999,22 @@ export const cmd = {
       }
     });
   },
+  /** Draw the selected notes on the other staff of their instrument (cross-staff beaming). Same key again clears it. */
+  crossStaff(dir: 'up' | 'down') {
+    const s = get();
+    const ls = s.sel.map((id) => locate(s.project, id)).filter((x): x is Located => !!x);
+    if (!ls.length) return;
+    const first = ls[0];
+    const [pid, idx] = [first.key.slice(0, first.key.lastIndexOf(':')), Number(first.key.slice(first.key.lastIndexOf(':') + 1))];
+    const player = s.project.players.find((p) => p.id === pid);
+    const staves = player ? instrument(player.instrumentId).staves.length : 1;
+    const tgt = dir === 'up' ? idx - 1 : idx + 1;
+    if (tgt < 0 || tgt >= staves) return toast(dir === 'up' ? 'No staff above this one' : 'No staff below this one');
+    const cur = propsOf(s.project, s.layoutId, first.ev.id).cross;
+    const next = cur === dir ? undefined : dir;
+    mutate((p) => writeProps(p, ls.map((l) => l.ev.id), { cross: next }, 'global', s.layoutId));
+    toast(next ? `Drawn on the staff ${next === 'up' ? 'above' : 'below'} — beams stay with the voice` : 'Back on its own staff');
+  },
   /** Engrave mode: move the selected items by engraving units (10 to a staff space). */
   nudge(dx: number, dy: number) {
     const s = get();

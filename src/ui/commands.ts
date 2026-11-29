@@ -76,6 +76,8 @@ export function commands(): Command[] {
         ['line', 'Plain line over the selection', { kind: 'line' }],
       ] as const
     ).map(([id, title, spec]) => ({ id: `write.span.${id}`, title, group: 'Notations', run: write(() => cmd.addSpanner(spec)) })),
+    { id: 'write.cross.up', title: 'Cross-staff: draw on the staff above (N)', group: 'Notations', run: write(() => cmd.crossStaff('up')) },
+    { id: 'write.cross.down', title: 'Cross-staff: draw on the staff below (M)', group: 'Notations', run: write(() => cmd.crossStaff('down')) },
     { id: 'write.span.flip', title: 'Selected hairpin: crescendo ↔ diminuendo', group: 'Notations', run: () => flipHairpin() },
     { id: 'write.repeat.start', title: 'Repeat barline: start at this bar (on / off)', group: 'Notations', run: write(() => cmd.toggleRepeat('start')) },
     { id: 'write.repeat.end', title: 'Repeat barline: end after this bar (on / off)', group: 'Notations', run: write(() => cmd.toggleRepeat('end')) },

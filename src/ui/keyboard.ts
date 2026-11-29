@@ -121,6 +121,7 @@ function onKey(e: KeyboardEvent) {
   const lower = k.toLowerCase();
   if (e.shiftKey) return;
   if (lower in STEP && s.caret) return done(), cmd.inputPitch(STEP[lower]);
+  if (!s.caret && s.sel.length && (lower === 'n' || lower === 'm')) return done(), cmd.crossStaff(lower === 'n' ? 'up' : 'down');
   if (lower === 'q') return cmd.toggleChord();
   if (lower === 'v') return cmd.setVoice(s.voice + 1);
   if (lower === 't') return cmd.tie();

@@ -87,6 +87,8 @@ interface Laid {
   x: number;
   headW: number;
   up: boolean;
+  /** top line of the staff the note is drawn on (another staff when cross-staff) */
+  top: number;
   /** y of the stem tip (set by beaming) */
   tip?: number;
   stemX?: number;
@@ -285,17 +287,23 @@ export function drawPageSolfa(plan: Plan, project: Project, pageIdx: number, hos
             const t = glyph(svg, x, baseY + off, g);
             if (multi) t.setAttribute('opacity', '0.92');
             for (let k = 0; k < tok.dots; k++) glyph(svg, x + gw(g) + 3 + k * 6, staffTop(si) + 15 + off, GLYPH.dot);
-            laids.push({ tok, heads: [], x, headW: gw(g), up: true, beamed: false });
+            laids.push({ tok, heads: [], x, headW: gw(g), up: true, top: staffTop(si), beamed: false });
             continue;
           }
           const own = prop(ev.id);
+          // cross-staff: drawn on the neighbouring staff of the same instrument, beamed with its own voice
+          const home = si - r.staff;
+          const want = own.cross === 'up' ? si - 1 : own.cross === 'down' ? si + 1 : si;
+          const di = own.cross && want >= home && want < home + r.nStaves ? want : si;
+          const dTop = staffTop(di);
+          const dClef = clefs[di];
           const ott = ottavaAt(track, tok.pos);
           const written = sortPitches(ev.pitches).map((p) => {
             const w = toWritten(p, shifts[si], info.fifths);
             return { ...w, octave: w.octave - ott, src: p };
           });
-          const ys = written.map((w) => staffTop(si) + yOf(clef, w));
-          const up = own.stem ? own.stem === 'up' : multi ? tok.voice % 2 === 0 : (ys[0] + ys[ys.length - 1]) / 2 > staffTop(si) + 20;
+          const ys = written.map((w) => dTop + yOf(dClef, w));
+          const up = own.stem ? own.stem === 'up' : multi ? tok.voice % 2 === 0 : (ys[0] + ys[ys.length - 1]) / 2 > dTop + 20;
           const headG = HEAD_FOR(tok.base);
           const headW = gw(headG);
 
@@ -332,7 +340,7 @@ export function drawPageSolfa(plan: Plan, project: Project, pageIdx: number, hos
           }
 
           /* ledger lines */
-          const top = staffTop(si);
+          const top = dTop;
           for (const h of heads) {
             const rel = h.y - top;
             const hx = x + (h.flip ? (up ? headW : -headW) : 0);
@@ -366,7 +374,7 @@ export function drawPageSolfa(plan: Plan, project: Project, pageIdx: number, hos
             }
           }
 
-          laids.push({ tok, ev, heads, x, headW, up, beamed: false });
+          laids.push({ tok, ev, heads, x, headW, up, top: dTop, beamed: false });
         }
 
         /* stems, flags, beams per voice */
@@ -426,33 +434,49 @@ export function drawPageSolfa(plan: Plan, project: Project, pageIdx: number, hos
           }
 
           for (const grp of groups) {
+            /* a group spanning two staves (cross-staff): flat beam in the gap, stems reach it from both sides */
+            const mixed = new Set(grp.map((l) => l.top)).size > 1;
             const up = forcedDir ?? grp.filter((l) => l.up).length >= grp.length / 2;
-            grp.forEach((l) => {
-              l.up = up;
-              l.stemX = up ? l.x + l.headW - RULE.stem / 2 : l.x + RULE.stem / 2;
-              l.beamed = true;
-            });
-            const far = (l: Laid) => (up ? Math.min(...l.heads.map((h) => h.y)) : Math.max(...l.heads.map((h) => h.y)));
             const first = grp[0];
             const last = grp[grp.length - 1];
-            let y0 = far(first) + (up ? -RULE.stemLen : RULE.stemLen);
-            let y1 = far(last) + (up ? -RULE.stemLen : RULE.stemLen);
-            // clamp the slant and keep every stem long enough
-            const slant = Math.max(-10, Math.min(10, y1 - y0));
-            y1 = y0 + slant;
-            for (const l of grp) {
-              const t = y0 + ((l.stemX! - first.stemX!) / Math.max(1, last.stemX! - first.stemX!)) * (y1 - y0);
-              const need = far(l) + (up ? -28 : 28);
-              const over = up ? t - need : need - t;
-              if (over > 0) {
-                y0 += up ? -over : over;
-                y1 += up ? -over : over;
+            let y0: number;
+            let y1: number;
+            if (mixed) {
+              const hi = Math.min(...grp.map((l) => l.top));
+              const lo = Math.max(...grp.map((l) => l.top));
+              y0 = y1 = (hi + 40 + lo) / 2;
+              grp.forEach((l) => {
+                l.up = Math.min(...l.heads.map((h) => h.y)) > y0;
+                l.stemX = l.up ? l.x + l.headW - RULE.stem / 2 : l.x + RULE.stem / 2;
+                l.beamed = true;
+              });
+            } else {
+              grp.forEach((l) => {
+                l.up = up;
+                l.stemX = up ? l.x + l.headW - RULE.stem / 2 : l.x + RULE.stem / 2;
+                l.beamed = true;
+              });
+              const far = (l: Laid) => (up ? Math.min(...l.heads.map((h) => h.y)) : Math.max(...l.heads.map((h) => h.y)));
+              y0 = far(first) + (up ? -RULE.stemLen : RULE.stemLen);
+              y1 = far(last) + (up ? -RULE.stemLen : RULE.stemLen);
+              // clamp the slant and keep every stem long enough
+              const slant = Math.max(-10, Math.min(10, y1 - y0));
+              y1 = y0 + slant;
+              for (const l of grp) {
+                const t = y0 + ((l.stemX! - first.stemX!) / Math.max(1, last.stemX! - first.stemX!)) * (y1 - y0);
+                const need = far(l) + (up ? -28 : 28);
+                const over = up ? t - need : need - t;
+                if (over > 0) {
+                  y0 += up ? -over : over;
+                  y1 += up ? -over : over;
+                }
               }
             }
             const beamY = (xq: number) => y0 + ((xq - first.stemX!) / Math.max(1, last.stemX! - first.stemX!)) * (y1 - y0);
             for (const l of grp) {
-              const yNear = up ? Math.max(...l.heads.map((h) => h.y)) : Math.min(...l.heads.map((h) => h.y));
-              line(svg, l.stemX!, yNear + (up ? -2 : 2), l.stemX!, beamY(l.stemX!), RULE.stem);
+              const lUp = mixed ? l.up : up;
+              const yNear = lUp ? Math.max(...l.heads.map((h) => h.y)) : Math.min(...l.heads.map((h) => h.y));
+              line(svg, l.stemX!, yNear + (lUp ? -2 : 2), l.stemX!, beamY(l.stemX!), RULE.stem);
               l.tip = beamY(l.stemX!);
             }
             /* primary + secondary beams */
@@ -515,7 +539,7 @@ export function drawPageSolfa(plan: Plan, project: Project, pageIdx: number, hos
         /* articulations; lyrics queue for the end of the system */
         for (const l of laids) {
           if (!l.ev || !l.tok.first) continue;
-          const top = staffTop(si);
+          const top = l.top;
           for (const a of l.ev.artics ?? []) {
             if (a === 'fermata') {
               if (!l.tok.tieNext) {

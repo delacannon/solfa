@@ -18,6 +18,8 @@ export interface Props {
   dy?: number;
   /** drawn nowhere (still plays) */
   hidden?: boolean;
+  /** note of a grand-staff instrument drawn on the staff above or below (cross-staff beaming) */
+  cross?: 'up' | 'down';
 }
 
 export type ItemKind = 'note' | 'dynamic' | 'span' | 'slur';
@@ -43,6 +45,7 @@ export interface PropSpec {
 
 export const PROPS: PropSpec[] = [
   { key: 'stem', label: 'Stem', kinds: ['note'], type: 'enum', mode: 'write', options: [{ value: 'up', label: 'Up' }, { value: 'down', label: 'Down' }] },
+  { key: 'cross', label: 'Cross-staff', kinds: ['note'], type: 'enum', mode: 'write', options: [{ value: 'up', label: 'Staff above' }, { value: 'down', label: 'Staff below' }] },
   { key: 'beam', label: 'Beam', kinds: ['note'], type: 'enum', mode: 'write', options: [{ value: 'break', label: 'Start new' }, { value: 'none', label: 'No beam' }] },
   { key: 'tie', label: 'Tie', kinds: ['note'], type: 'enum', mode: 'engrave', options: [{ value: 'up', label: 'Above' }, { value: 'down', label: 'Below' }] },
   { key: 'curve', label: 'Curve', kinds: ['slur'], type: 'enum', mode: 'engrave', options: [{ value: 'up', label: 'Above' }, { value: 'down', label: 'Below' }] },

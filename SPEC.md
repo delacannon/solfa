@@ -164,8 +164,9 @@ src/
 3. Own engraving renderer — **the only engine** (SMuFL glyphs straight to SVG: staves, clefs, keys
    with cancellation, meters, chords, accidentals + courtesy, ledger lines, beams with conventional
    wide groups and secondaries, nested tuplet brackets, ties, graces, articulations, lyrics under the
-   ink, braces, repeats, spanners, multi-voice; vertical spacing follows the ink). VexFlow removed;
-   Bravura/Academico vendored. Next: full skylines, measured accidental widths in casting-off,
-   cross-staff beams, frames and master pages.
+   ink, braces, repeats, spanners, multi-voice; vertical spacing follows the ink; skylines place
+   lyrics, dynamics and lines clear of the music; accidental widths measured from the font feed
+   casting-off; cross-staff beaming with `N`/`M`). VexFlow removed; Bravura/Academico vendored.
+   Next: frames and master pages, note-spacing handles, condensing.
 4. Sampled playback (SFZ), editable piano roll, WebMIDI in/out.
 5. Collaboration (CRDT over the event model), PWA/offline install.
