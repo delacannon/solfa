@@ -181,6 +181,18 @@ const SPECS: Record<PopKind, Spec> = {
     chips: TECH_WORDS.slice(0, 8),
     apply: (t) => cmd.setTechnique(t.trim()),
   },
+  figure: {
+    title: 'Figured bass',
+    icon: '64',
+    placeholder: '6,4',
+    hint: 'numbers stacked with commas · 6 · 6,4 · #6 · b · 4-3 · empty removes',
+    chips: ['6', '6,4', '6,5', '7', '#', '4,3'],
+    apply: (t) => {
+      const s = t.trim();
+      if (s && !/^[0-9#bn♯♭♮,\- ]+$/.test(s)) return false;
+      return cmd.setFigure(s.replace(/\s+/g, ''));
+    },
+  },
   lyrics: {
     title: 'Lyric',
     icon: '',

@@ -227,6 +227,24 @@ describe('MusicXML import', () => {
     ]);
   });
 
+  it('round-trips figured bass through MusicXML', () => {
+    const src = demoProject();
+    const f = src.flows[0];
+    const t = f.tracks[`${src.players[0].id}:0`];
+    t.figures = [
+      { id: 'f1', pos: 0, text: '6,4' },
+      { id: 'f2', pos: 4 * TPQ, text: '♯6' },
+      { id: 'f3', pos: 8 * TPQ, text: '7' },
+    ];
+    const { project } = buildProject(parseMusicXml(toMusicXml(src, f)));
+    const back = project.flows[0].tracks[`${project.players[0].id}:0`];
+    expect(back.figures?.map((q) => [q.pos, q.text])).toEqual([
+      [0, '6,4'],
+      [4 * TPQ, '♯6'],
+      [8 * TPQ, '7'],
+    ]);
+  });
+
   it('round-trips ornaments and single-note tremolos through MusicXML', () => {
     const src = demoProject();
     const f = src.flows[0];

@@ -133,6 +133,7 @@ export function drawPageSolfa(plan: Plan, project: Project, pageIdx: number, hos
     const lyricQ: { si: number; x: number; text: string }[] = [];
     const dynQ: { si: number; gBar: BarGeo; d: { id: string; pos: number; text: string }; dx: number; dy: number }[] = [];
     const techQ: { si: number; gBar: BarGeo; t: { id: string; pos: number; text: string }; dx: number; dy: number }[] = [];
+    const figQ: { si: number; gBar: BarGeo; f: { id: string; pos: number; text: string }; dx: number; dy: number }[] = [];
 
     sys.bars.forEach((bar) => {
       const { info } = bar;
@@ -695,6 +696,12 @@ export function drawPageSolfa(plan: Plan, project: Project, pageIdx: number, hos
           if (own.hidden) continue;
           techQ.push({ si, gBar, t: q, dx: own.dx ?? 0, dy: own.dy ?? 0 });
         }
+        for (const q of track?.figures ?? []) {
+          if (q.pos < info.start || q.pos >= info.start + info.len) continue;
+          const own = prop(q.id);
+          if (own.hidden) continue;
+          figQ.push({ si, gBar, f: q, dx: own.dx ?? 0, dy: own.dy ?? 0 });
+        }
       });
 
       /* tempo & bar number */
@@ -791,6 +798,15 @@ export function drawPageSolfa(plan: Plan, project: Project, pageIdx: number, hos
       const y = Math.min(q.gBar.top - 14, shelves[q.si].aboveAt(x - 4, x + w) - 8) + q.dy;
       txt(svg, x + q.dx, y, q.t.text, 't-tech', 'start', { tech: q.t.id });
       shelves[q.si].add(x - 4, x + w, y - 12, y + 3);
+    }
+
+    /* figured bass: stacked numerals under the staff's ink */
+    for (const q of figQ) {
+      const x = xAt(q.gBar, q.f.pos) + 4;
+      const rows = q.f.text.split(',').map((r) => r.replace(/#/g, '♯').replace(/b/g, '♭').replace(/n/g, '♮'));
+      const y0 = Math.max(q.gBar.bottom + 24, shelves[q.si].belowAt(x - 8, x + 12) + 16) + q.dy;
+      rows.forEach((r, i) => txt(svg, x + q.dx, y0 + i * 13, r, 't-fig', 'middle', { fig: q.f.id }));
+      shelves[q.si].add(x - 8, x + 12, y0 - 11, y0 + rows.length * 13);
     }
 
     /* harmony labels */

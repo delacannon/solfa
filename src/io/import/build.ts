@@ -69,6 +69,8 @@ export interface RawPart {
   notes: RawNote[];
   dynamics: { staff: number; pos: number; text: string }[];
   techniques?: { staff: number; pos: number; text: string }[];
+  /** figured bass, attached to the part's bottom staff */
+  figures?: { pos: number; text: string }[];
   slurs: [RawNote, RawNote][];
   /** glissandos and trills, from note to note */
   noteSpans?: { kind: 'gliss' | 'trill'; from: RawNote; to: RawNote }[];
@@ -347,6 +349,15 @@ export function buildProject(raw: RawScore): Imported {
         if (d.staff !== si || seen.has(pos)) continue;
         seen.add(pos);
         track.dynamics.push({ id: uid('d'), pos, text: d.text });
+      }
+      if (si === ins.staves.length - 1) {
+        const seenFig = new Set<number>();
+        for (const q of part.figures ?? []) {
+          const pos = Math.max(0, snap(q.pos));
+          if (seenFig.has(pos)) continue;
+          seenFig.add(pos);
+          (track.figures ??= []).push({ id: uid('fg'), pos, text: q.text });
+        }
       }
       const seenTech = new Set<number>();
       for (const q of part.techniques ?? []) {

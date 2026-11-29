@@ -152,6 +152,20 @@ export function toMusicXml(project: Project, flow: Flow): string {
               for (const d of tr?.dynamics ?? [])
                 if (d.pos >= t.pos && d.pos < t.pos + t.dur)
                   x.push(`<direction placement="below"><direction-type><dynamics><${d.text}/></dynamics></direction-type><staff>${si + 1}</staff></direction>`);
+            if (v === voices[0])
+              for (const fg of tr?.figures ?? [])
+                if (fg.pos >= t.pos && fg.pos < t.pos + t.dur)
+                  x.push(
+                    `<figured-bass>${fg.text
+                      .split(',')
+                      .map((row) => {
+                        const m = /^([#bn♯♭♮]?)(\d*)([#bn♯♭♮-]?)$/.exec(row.trim());
+                        const name = (a: string) => (a === '#' || a === '♯' ? 'sharp' : a === 'b' || a === '♭' ? 'flat' : a === 'n' || a === '♮' ? 'natural' : '');
+                        if (!m) return `<figure><figure-number>${esc(row)}</figure-number></figure>`;
+                        return `<figure>${m[1] ? `<prefix>${name(m[1])}</prefix>` : ''}${m[2] ? `<figure-number>${m[2]}</figure-number>` : ''}${m[3] && name(m[3]) ? `<suffix>${name(m[3])}</suffix>` : ''}</figure>`;
+                      })
+                      .join('')}</figured-bass>`,
+                  );
             cursor += t.dur;
             const tail = `<duration>${ticks(t.dur)}</duration>`;
             // nested tuplets: the note's time modification is the product of every level

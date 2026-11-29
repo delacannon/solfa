@@ -228,6 +228,12 @@ export function parseMusicXml(src: string): RawScore {
             if (c) (score.harmony ??= []).push({ pos: base + cur + ((num(el, 'offset') ?? 0) * TPQ) / div, name: c.name });
             break;
           }
+          case 'figured-bass': {
+            const sym = (s: string) => (s === 'sharp' ? '♯' : s === 'flat' ? '♭' : s === 'natural' ? '♮' : '');
+            const rows = kids(el, 'figure').map((f) => `${sym(str(f, 'prefix'))}${str(f, 'figure-number')}${sym(str(f, 'suffix'))}`).filter(Boolean);
+            if (rows.length) (part.figures ??= []).push({ pos: base + cur, text: rows.join(',') });
+            break;
+          }
           case 'note': {
             const staff = (num(el, 'staff') ?? 1) - 1;
             const voice = str(el, 'voice') || '1';

@@ -109,6 +109,7 @@ export function gcProps(project: Project) {
       for (const d of t.dynamics) live.add(d.id);
       for (const s of t.spanners) live.add(s.id);
       for (const q of t.techniques ?? []) live.add(q.id);
+      for (const q of t.figures ?? []) live.add(q.id);
     }
   }
   for (const f of project.flows) for (let i = 0; i < f.bars; i++) live.add(`${f.id}/bar${i}`);

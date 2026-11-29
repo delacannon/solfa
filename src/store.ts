@@ -24,7 +24,7 @@ export interface Caret {
   staffKey: string;
   pos: number;
 }
-export type PopKind = 'dynamics' | 'meter' | 'key' | 'tempo' | 'bars' | 'lyrics' | 'tuplet' | 'lines' | 'rehearsal' | 'chord' | 'technique';
+export type PopKind = 'dynamics' | 'meter' | 'key' | 'tempo' | 'bars' | 'lyrics' | 'tuplet' | 'lines' | 'rehearsal' | 'chord' | 'technique' | 'figure';
 
 interface UIState {
   mode: Mode;
@@ -1532,6 +1532,19 @@ export const cmd = {
       const kept = (t.techniques ?? []).filter((q) => q.pos !== a.pos);
       t.techniques = [...kept, ...(text ? [{ id: uid('pt'), pos: a.pos, text }] : [])].sort((x, y) => x.pos - y.pos);
       if (!t.techniques.length) delete t.techniques;
+    });
+    return true;
+  },
+  /** Upsert (or with empty text, remove) the figured-bass figure at the caret / selection / spot. */
+  setFigure(text: string) {
+    const a = anchor();
+    if (!a) return false;
+    mutate((p) => {
+      const t = flowOf(p, a.flowId).tracks[a.staffKey];
+      if (!t) return;
+      const kept = (t.figures ?? []).filter((q) => q.pos !== a.pos);
+      t.figures = [...kept, ...(text ? [{ id: uid('fg'), pos: a.pos, text }] : [])].sort((x, y) => x.pos - y.pos);
+      if (!t.figures.length) delete t.figures;
     });
     return true;
   },

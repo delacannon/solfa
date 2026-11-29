@@ -72,6 +72,13 @@ export interface Technique {
   text: string;
 }
 
+/** A figured-bass figure under the bass staff: comma-stacked numbers with accidentals (`6,4`, `#6`, `b`). */
+export interface Figure {
+  id: string;
+  pos: number;
+  text: string;
+}
+
 /** Techniques that change the sound until countermanded, and what restores them. */
 export const TECH_WORDS = ['pizz.', 'arco', 'con sord.', 'senza sord.', 'sul pont.', 'sul tasto', 'ord.', 'mute', 'open', 'a 2', 'solo', 'tutti'];
 
@@ -108,6 +115,7 @@ export interface Track {
   spanners: Spanner[];
   tuplets?: Tuplet[];
   techniques?: Technique[];
+  figures?: Figure[];
   /** clef changes at barlines; before the first one the instrument's own clef applies */
   clefs?: ClefChange[];
 }
