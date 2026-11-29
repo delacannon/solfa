@@ -1136,6 +1136,9 @@ input[type='checkbox'] {
   background: var(--hover);
   color: var(--text);
 }
+.icon-btn.on {
+  color: var(--accent);
+}
 .icon-btn.danger:hover:not(:disabled) {
   background: rgba(255, 90, 54, 0.16);
   color: var(--accent);

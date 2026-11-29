@@ -1,5 +1,5 @@
 import { TPQ } from '../model/types';
-import { ArrowDown, ArrowUp, Copy, Plus, Search, Trash2, X } from 'lucide-react';
+import { ArrowDown, ArrowUp, Copy, Plus, Search, Trash2, Users, X } from 'lucide-react';
 import { useState } from 'react';
 import { FAMILIES, INSTRUMENTS, instrument } from '../model/instruments';
 import { keyLabel, parseKey } from '../model/pitch';
@@ -146,9 +146,19 @@ export function Setup() {
                   <span className="card-meta">
                     {ins.family} · {ins.staves.length > 1 ? 'grand staff' : `${ins.staves[0]} clef`} · abbr.{' '}
                     <Editable className="inline" value={p.abbr} onCommit={(abbr) => cmd.patchPlayer(p.id, { abbr })} />
+                    {p.section ? ' · section' : ''}
                   </span>
                 </div>
                 <div className="card-actions">
+                  <button
+                    className={`icon-btn ${p.section ? 'on' : ''}`}
+                    aria-pressed={!!p.section}
+                    aria-label={p.section ? `${p.name} is a section` : `Make ${p.name} a section`}
+                    title={p.section ? 'Section player (several people) — click for a single player' : 'Single player — click for a section (several people; sections can divide)'}
+                    onClick={() => cmd.patchPlayer(p.id, { section: !p.section || undefined })}
+                  >
+                    <Users size={15} />
+                  </button>
                   <button className="icon-btn" aria-label="Move up" disabled={i === 0} onClick={() => cmd.movePlayer(p.id, -1)}>
                     <ArrowUp size={15} />
                   </button>

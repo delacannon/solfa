@@ -277,6 +277,8 @@ export interface Player {
   volume: number;
   mute: boolean;
   solo: boolean;
+  /** a section (Violins 1, choir sopranos) rather than one person; sections can divide (divisi) */
+  section?: boolean;
 }
 
 export type PageSize = 'A4' | 'A3' | 'Letter' | 'B4';
