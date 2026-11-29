@@ -124,6 +124,7 @@ function onKey(e: KeyboardEvent) {
   const lower = k.toLowerCase();
   if (e.shiftKey) return;
   if (lower === 'i' && s.caret) return done(), cmd.toggleInsert();
+  if (lower === 'l' && s.caret) return done(), cmd.toggleRepitch();
   if (lower in STEP && s.caret) return done(), cmd.inputPitch(STEP[lower]);
   if (!s.caret && s.sel.length && (lower === 'n' || lower === 'm')) return done(), cmd.crossStaff(lower === 'n' ? 'up' : 'down');
   if (lower === 'q') return cmd.toggleChord();

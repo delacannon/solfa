@@ -144,6 +144,7 @@ function StatusBar() {
   const spread = useStore((s) => s.spread);
   const voice = useStore((s) => s.voice);
   const insert = useStore((s) => s.insert);
+  const repitch = useStore((s) => s.repitch);
   const grace = useStore((s) => s.grace);
   const pendingGrace = useStore((s) => s.pendingGrace.length);
   const midi = useStore((s) => s.midi);
@@ -159,7 +160,8 @@ function StatusBar() {
   else if (mode === 'write' && caret)
     hint = (
       <>
-        <b className="live-dot" /> Note input{insert ? ' · INSERT' : ''} — <Kbd>A–G</Kbd> pitch · <Kbd>1–8</Kbd> value · <Kbd>,</Kbd> rest · <Kbd>I</Kbd> insert · <Kbd>T</Kbd> tie · <Kbd>;</Kbd> tuplet · <Kbd>/</Kbd> grace · <Kbd>V</Kbd> voice · <Kbd>Esc</Kbd> done
+        <b className="live-dot" /> Note input{insert ? ' · INSERT' : ''}
+        {repitch ? ' · RE-PITCH' : ''} — <Kbd>A–G</Kbd> pitch · <Kbd>1–8</Kbd> value · <Kbd>,</Kbd> rest · <Kbd>I</Kbd> insert · <Kbd>L</Kbd> re-pitch · <Kbd>T</Kbd> tie · <Kbd>;</Kbd> tuplet · <Kbd>/</Kbd> grace · <Kbd>V</Kbd> voice · <Kbd>Esc</Kbd> done
       </>
     );
   else if (mode === 'write' && sel)

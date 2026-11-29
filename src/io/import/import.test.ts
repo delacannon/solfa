@@ -375,6 +375,27 @@ describe('insert mode', () => {
   });
 });
 
+describe('re-pitch mode', () => {
+  it('replaces pitches one note at a time, keeping every duration', async () => {
+    const { useStore, cmd } = await import('../../store');
+    cmd.newProject('demo');
+    const s0 = useStore.getState();
+    const f = s0.project.flows[0];
+    const key = Object.keys(f.tracks)[0];
+    const firstTwo = f.tracks[key].events.filter((e) => (e.voice ?? 0) === 0).slice(0, 2);
+    const shape = firstTwo.map((e) => [e.id, e.pos, e.dur]);
+    useStore.setState({ caret: { flowId: f.id, staffKey: key, pos: firstTwo[0].pos }, mode: 'write', voice: 0, dur: TPQ, dotted: false, repitch: true });
+    cmd.inputPitch(0); // C
+    cmd.inputPitch(4); // G
+    const t = useStore.getState().project.flows[0].tracks[key];
+    const after = shape.map(([id]) => t.events.find((e) => e.id === id)!);
+    expect(after.map((e) => [e.id, e.pos, e.dur])).toEqual(shape);
+    expect(after[0].pitches.map((p) => p.step)).toEqual([0]);
+    expect(after[1].pitches.map((p) => p.step)).toEqual([4]);
+    expect(t.events.length).toBe(f.tracks[key].events.length);
+  });
+});
+
 describe('MuseScore lines', () => {
   it('reads hairpins and octave lines', () => {
     const xml = `<museScore version="4.20"><Score>

@@ -51,6 +51,8 @@ interface UIState {
   grace: boolean;
   /** insert mode: new notes push later music right instead of overwriting */
   insert: boolean;
+  /** lock-duration re-pitching: letters replace pitches of existing notes, rhythm stays */
+  repitch: boolean;
   /** grace notes waiting for the note they lean on */
   pendingGrace: Pitch[][];
   clipTuplets: Tuplet[];
@@ -165,6 +167,7 @@ export const useStore = create<State>()(
   voice: 0,
   grace: false,
   insert: false,
+  repitch: false,
   pendingGrace: [],
   clipTuplets: [],
   clipSpans: [],
@@ -550,6 +553,11 @@ export const cmd = {
     set({ insert: !s.insert });
     toast(s.insert ? 'Insert off — new notes overwrite' : 'Insert on — new notes push the music right');
   },
+  toggleRepitch() {
+    const s = get();
+    set({ repitch: !s.repitch });
+    toast(s.repitch ? 'Re-pitch off' : 'Re-pitch on — letters change pitches, rhythm stays');
+  },
   /* note input */
   startInput() {
     const a = anchor();
@@ -558,7 +566,7 @@ export const cmd = {
     set({ caret: a, sel: [], selDyn: null, selSpan: null, spot: null, lastInput: null, mode: 'write', flowId: a.flowId, voice: from ? vOf(from.ev) : get().voice });
   },
   stopInput() {
-    set({ insert: false });
+    set({ insert: false, repitch: false });
     const c = get().caret;
     // a triplet opened and left empty should not stay behind as three rests
     if (c && flowOf(get().project, c.flowId).tracks[c.staffKey]?.tuplets?.length) tweak((p) => pruneTuplets(flowOf(p, c.flowId).tracks[c.staffKey]));
@@ -611,6 +619,20 @@ export const cmd = {
     const ref = before ? toWritten(before.pitches[before.pitches.length - 1], view.shift, view.concert) : clefCentre(plainClef(view.clef));
     const unpitched = staffInfo(s.project, c.staffKey).ins.perc !== undefined;
     const pitch = unpitched ? { step: 6, alter: 0, octave: 4 } : toConcert(nearest(step, ref, s.acc ?? keyAlter(view.written, step)), view.shift, view.concert);
+    if (s.repitch && !s.grace) {
+      // lock-duration re-pitching: the letter replaces the pitches of the next note, rhythm untouched
+      const target = track0.events.find((e) => vOf(e) === v && e.pos + e.dur > c.pos);
+      if (!target) return;
+      if (s.chord && target.pitches.some((p) => midiOf(p) === midiOf(pitch))) return;
+      mutate((p) => {
+        const ev = locate(p, target.id)!.ev;
+        ev.pitches = s.chord ? [...ev.pitches, pitch] : [pitch];
+      });
+      audition(c.staffKey, [pitch]);
+      set({ lastInput: target.id, acc: null, caret: s.chord ? { ...c, pos: target.pos } : { ...c, pos: target.pos + target.dur } });
+      if (!s.chord) ensureCaretRoom();
+      return;
+    }
     const existing = track0.events.find((e) => e.pos === c.pos && vOf(e) === v);
     let id = existing?.id ?? uid('e');
     if (s.grace) {
@@ -764,6 +786,15 @@ export const cmd = {
     const d = effDur(flow0.tracks[c.staffKey], v, c.pos, armed(s));
     const fifths = barAt(barMap(flow0), Math.min(c.pos, Math.max(0, flowLength(barMap(flow0)) - 1))).fifths;
     const pitches = [...new Set(midis)].sort((a, b) => a - b).map((m) => spellInKey(m, fifths));
+    if (s.repitch) {
+      const target = flow0.tracks[c.staffKey].events.find((e) => vOf(e) === v && e.pos + e.dur > c.pos);
+      if (!target) return;
+      mutate((p) => {
+        locate(p, target.id)!.ev.pitches = pitches;
+      });
+      set({ lastInput: target.id, acc: null, caret: { ...c, pos: target.pos + target.dur } });
+      return ensureCaretRoom();
+    }
     const id = uid('e');
     mutate((p) => {
       const flow = flowOf(p, c.flowId);
