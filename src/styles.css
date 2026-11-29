@@ -559,6 +559,28 @@ button:disabled {
   stroke: var(--accent-ink) !important;
 }
 
+/* the Solfa renderer's own ink */
+.page-ink text.mus {
+  font-family: 'Bravura';
+  font-size: 40px;
+}
+.page-ink text.mus.small {
+  font-size: 32px;
+}
+.page-ink text.mus.grace,
+.page-ink text.grace {
+  font-family: 'Bravura';
+  font-size: 26px;
+}
+.page-ink text.t-lyric {
+  font-family: 'Academico', serif;
+  font-size: 13px;
+}
+.page-ink text.mus.brace {
+  font-family: 'Bravura';
+  font-size: 40px;
+}
+
 /* spanners: strokes stay strokes when selected, the click box stays invisible */
 .page-ink .span {
   cursor: pointer;

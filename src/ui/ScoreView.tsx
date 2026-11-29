@@ -8,6 +8,18 @@ import { activeLayout, anchor, cmd, useStore, type Caret } from '../store';
 import { ContextMenu, type MenuState } from './ContextMenu';
 import { DURS, Glyph, Kbd } from './bits';
 import { setGeometry } from './geoCache';
+import { drawPageSolfa } from '../engine/render';
+
+/** Which engraving engine draws the pages: the VexFlow one, or Solfa's own (`?engine=solfa` / localStorage). */
+export function engineChoice(): 'vexflow' | 'solfa' {
+  try {
+    const q = new URLSearchParams(window.location.search).get('engine');
+    const v = q ?? localStorage.getItem('solfa.engine');
+    return v === 'solfa' ? 'solfa' : 'vexflow';
+  } catch {
+    return 'vexflow';
+  }
+}
 import { Popover } from './Popover';
 
 interface Mark {
@@ -89,7 +101,7 @@ export function ScoreView({ interactive = true, guides = false }: { interactive?
       const host = hosts.current[i];
       if (!host) return;
       try {
-        const g = drawPage(plan, project, i, host);
+        const g = (engineChoice() === 'solfa' ? drawPageSolfa : drawPage)(plan, project, i, host);
         bars.push(...g.bars);
         spans.push(...g.spans);
       } catch (err) {

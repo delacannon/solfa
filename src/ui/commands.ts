@@ -2,6 +2,7 @@ import { activeLayout, cmd, locateSpan, useStore, type PopKind } from '../store'
 import type { Artic, Mode } from '../model/types';
 import { file } from './actions';
 import { DURS } from './bits';
+import { engineChoice } from './ScoreView';
 
 export interface Command {
   id: string;
@@ -88,6 +89,10 @@ export function commands(): Command[] {
     { id: 'file.lullaby', title: 'New from example: lullaby chord study (3/4, slash chords, broken-chord left hand, 18 bars)', group: 'File', run: () => cmd.newProject('lullaby') },
     { id: 'file.twopage', title: 'New from template: Two-page piano piece (slow, cinematic, 40 bars)', group: 'File', run: () => cmd.newProject('twopage') },
     { id: 'file.demo', title: 'Load the demo project', group: 'File', run: () => cmd.newProject('demo') },
+    { id: 'view.engine', title: 'Engraving engine: switch Solfa ↔ VexFlow (experimental, reloads)', group: 'View', run: () => {
+      localStorage.setItem('solfa.engine', engineChoice() === 'solfa' ? 'vexflow' : 'solfa');
+      window.location.reload();
+    } },
     { id: 'file.open', title: 'Open / import file… (Solfa, MusicXML, MuseScore, MIDI)', group: 'File', keys: 'Ctrl O', run: () => void file.open() },
     { id: 'file.save', title: 'Save project file', group: 'File', keys: 'Ctrl S', run: file.save },
     { id: 'file.xml', title: 'Export MusicXML', group: 'File', run: file.musicXml },

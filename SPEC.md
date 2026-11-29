@@ -30,7 +30,7 @@ Status legend: **[x]** implemented in v0.1 · **[~]** partial · **[ ]** roadmap
 | Instrument | Name, abbreviation, family, staves + clefs, playback sound. |
 | Flow | Independent span of music (movement, song, cue). Own bars, meters, keys, tempos, tracks. |
 | Track | Music of one staff in one flow: note events, dynamics, slurs. |
-| Note event | `id, pos, dur` in ticks (96/quarter), `pitches[]` (step/alter/octave), articulations, lyric. |
+| Note event | `id, pos, dur` in ticks (110880/quarter — exact for 128ths and 3/5/7/11-tuplets), `pitches[]` (step/alter/octave), articulations, lyric. |
 | Layout | Named view: set of players + engraving options (page, staff size, spacing, casting-off). |
 
 Derived (never persisted): bar map, notated tokens (split + tied durations, rests), beams, accidentals,
@@ -62,8 +62,13 @@ system/page casting-off, playback schedule.
 - [x] Slurs `S` over a selected range.
 - [x] Undo/redo (unlimited, structural sharing).
 - [~] Multiple staves per instrument (grand staff) — yes; multiple voices per staff — roadmap.
-- [ ] Tuplets, grace notes, hairpins as spanning items, chord symbols, figured bass, playing techniques,
-      repeats/endings, cues, ornaments, insert mode, lock-duration re-pitching, MIDI step/real-time input.
+- [x] Hairpins, octave lines (8va/8vb/15ma/15mb), pedal lines, trills, glissandos, text lines as
+      position-based spanners (`Shift+O` popover; `<`/`>`/`p<f` in the dynamics popover); drawn with
+      system-break continuation, played (ramps, sustain, trills), MusicXML both ways.
+- [x] Item properties: per-item overrides (stem, beam, tie/curve side, offsets, hidden), global or
+      per layout; Properties panel, `F` flips, arrows nudge in Engrave mode.
+- [ ] Chord symbols as items, figured bass, playing techniques, repeats/endings (1st/2nd), cues,
+      ornaments beyond trills, insert mode, lock-duration re-pitching.
 - [x] Page view: single column or two-page spreads (status bar toggle / palette), zoom auto-fits.
 - [ ] Galley (continuous) view.
 
@@ -92,7 +97,7 @@ system/page casting-off, playback schedule.
 - [x] MIDI keyboard (Web MIDI): step input at the caret (keys held together = chord), live recording with metronome and one-bar count-in (`Shift+R`), hands split at middle C on grand staves.
 - [x] Mouse entry: in note input a click on the staff writes the note under a ghost notehead; right-click menu on notes / bars (add note by value, accidentals, articulations, notations, play / record / write from here, copy / paste / delete).
 - [x] Voices: up to four per staff (`V` cycles; with a selection moves it). Stems split up / down, rests shift, extra voices show only in bars where they have music.
-- [x] Triplets (`;` at the caret: three of the armed value in the time of two, any value, nested values inside). Other ratios (5, 7 …) not yet — the tick grid cannot hold them.
+- [x] Tuplets (`;` at the caret opens a popover: `3`, `5:4`, `7:4`, `2:3` … any ratio the grid holds, nested two levels deep). The tick grid (TPQ 110880 = 2⁵·3²·5·7·11) holds every ratio built from 3, 5, 7 and 11 exactly.
 - [x] Grace notes (`/` in note input: pitches lean on the note at the caret or the next one entered); played just before the beat.
 - [x] Import / export keep voices, triplets and grace notes (MusicXML both ways, MuseScore in).
 - [x] Transposing instruments: clarinet, bass clarinet, horn, trumpet, saxes written at transposed pitch with their own key signature when the layout is set to *Transposed pitch* (parts by default; score at concert pitch). Octave instruments (piccolo, contrabass, guitar, glockenspiel, xylophone) always written at their octave. Typing and mouse entry follow what is written.
@@ -156,6 +161,9 @@ src/
 
 1. Voices per staff, tuplets, grace notes, hairpins, chord symbols.
 2. Triplet detection in recording, irregular tuplets; galley view; transposed layouts.
-3. Own engraving renderer (replace VexFlow drawing; keep geometry contract) → frames, master pages, collision avoidance.
+3. Own engraving renderer — first pass shipped behind `?engine=solfa` (SMuFL glyphs straight to SVG,
+   same geometry contract: staves, clefs, keys, meters, chords, accidentals + courtesy, ledger lines,
+   beams with secondaries, tuplet brackets (nested), ties, graces, articulations, lyrics, braces,
+   repeats, spanners). Next: skylines/collision avoidance, measured spacing, parity pass, drop VexFlow.
 4. Sampled playback (SFZ), editable piano roll, WebMIDI in/out.
 5. Collaboration (CRDT over the event model), PWA/offline install.
