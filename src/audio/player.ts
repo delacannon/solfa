@@ -1,6 +1,6 @@
 import { instrument } from '../model/instruments';
 import { keyAlter, midiOf } from '../model/pitch';
-import { VEL, levelAt, pedalUntil, trillAt } from '../model/expression';
+import { VEL, levelAt, pedalUntil, techniqueAt, trillAt } from '../model/expression';
 import { barAt, barMap, flowLength, playOrder, posAtSeconds, secondsAt } from '../model/time';
 import { val, type Flow, type Pitch, type Project, type Sound } from '../model/types';
 import { tremStrokes } from '../model/ornaments';
@@ -297,6 +297,10 @@ function start(project: Project, flow: Flow, fromPos: number, onPos: (pos: numbe
         else if (!ar.includes('tenuto')) len *= 0.94;
         if (ar.includes('accent')) vel = Math.min(1, vel * 1.25);
         if (ar.includes('marcato')) vel = Math.min(1, vel * 1.35);
+        // playing techniques colour the sound until countermanded
+        const tech = techniqueAt(tr, ev.pos);
+        if (tech === 'pizz.' || tech === 'mute') len = Math.min(len, 0.22);
+        else if (tech === 'con sord.' || tech === 'sul tasto') vel *= 0.78;
         const when = t0 + seg.at + secondsAt(flow, bars, s) - secondsAt(flow, bars, seg.from);
         // the sustain pedal holds the sound until it lifts
         const lift = pedalUntil(tr, s);

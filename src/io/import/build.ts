@@ -68,6 +68,7 @@ export interface RawPart {
   clefs: Clef[];
   notes: RawNote[];
   dynamics: { staff: number; pos: number; text: string }[];
+  techniques?: { staff: number; pos: number; text: string }[];
   slurs: [RawNote, RawNote][];
   /** glissandos and trills, from note to note */
   noteSpans?: { kind: 'gliss' | 'trill'; from: RawNote; to: RawNote }[];
@@ -346,6 +347,13 @@ export function buildProject(raw: RawScore): Imported {
         if (d.staff !== si || seen.has(pos)) continue;
         seen.add(pos);
         track.dynamics.push({ id: uid('d'), pos, text: d.text });
+      }
+      const seenTech = new Set<number>();
+      for (const q of part.techniques ?? []) {
+        const pos = Math.max(0, snap(q.pos));
+        if (q.staff !== si || seenTech.has(pos)) continue;
+        seenTech.add(pos);
+        (track.techniques ??= []).push({ id: uid('pt'), pos, text: q.text });
       }
       const noteSpan = (kind: SpanKind, a: RawNote, b: RawNote, needTwo: boolean) => {
         const from = made.get(a);

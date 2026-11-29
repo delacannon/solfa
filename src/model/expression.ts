@@ -34,3 +34,7 @@ export const pedalUntil = (track: Track | undefined, pos: number): number | unde
 /** A trill over this note of `voice`. */
 export const trillAt = (track: Track | undefined, pos: number, voice: number) =>
   track?.spanners?.some((s) => s.kind === 'trill' && (s.voice ?? 0) === voice && pos >= s.from && pos < s.to) ?? false;
+
+/** The playing technique in force at a position (the last one written at or before it). */
+export const techniqueAt = (track: Track | undefined, pos: number): string | undefined =>
+  [...(track?.techniques ?? [])].reverse().find((t) => t.pos <= pos)?.text;

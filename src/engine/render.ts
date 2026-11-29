@@ -132,6 +132,7 @@ export function drawPageSolfa(plan: Plan, project: Project, pageIdx: number, hos
     /** lyrics and dynamics wait until the system's ink is complete, then sit under it */
     const lyricQ: { si: number; x: number; text: string }[] = [];
     const dynQ: { si: number; gBar: BarGeo; d: { id: string; pos: number; text: string }; dx: number; dy: number }[] = [];
+    const techQ: { si: number; gBar: BarGeo; t: { id: string; pos: number; text: string }; dx: number; dy: number }[] = [];
 
     sys.bars.forEach((bar) => {
       const { info } = bar;
@@ -686,6 +687,14 @@ export function drawPageSolfa(plan: Plan, project: Project, pageIdx: number, hos
           if (own.hidden) continue;
           dynQ.push({ si, gBar, d, dx: own.dx ?? 0, dy: own.dy ?? 0 });
         }
+
+        /* playing techniques: queued, placed above the finished skyline */
+        for (const q of track?.techniques ?? []) {
+          if (q.pos < info.start || q.pos >= info.start + info.len) continue;
+          const own = prop(q.id);
+          if (own.hidden) continue;
+          techQ.push({ si, gBar, t: q, dx: own.dx ?? 0, dy: own.dy ?? 0 });
+        }
       });
 
       /* tempo & bar number */
@@ -701,6 +710,9 @@ export function drawPageSolfa(plan: Plan, project: Project, pageIdx: number, hos
         if (tempo.text) add(`${tempo.text}  `, 't-tempo-word');
         add('', 't-tempo-note');
         add(` = ${tempo.bpm}`, 't-tempo-num');
+        const tx = bar.first ? bar.x + 4 : noteX - 6;
+        const ty = sys.y - (flow.harmony?.length ? 48 : 26);
+        shelves[0].add(tx, tx + (tempo.text?.length ?? 0) * 9 + 70, ty - 14, ty + 4);
       }
       if (bar.first && info.index > 0 && plan.barNumbers) txt(svg, bar.x + 16, sys.y - 16, String(info.number), 't-barno');
     });
@@ -770,6 +782,15 @@ export function drawPageSolfa(plan: Plan, project: Project, pageIdx: number, hos
       txt(svg, x + q.dx, y, dynGlyphs(q.d.text), 't-dyn', 'middle', { dyn: q.d.id });
       shelves[q.si].add(x - 12, x + 12, y - 12, y + 4);
       dynRow.set(`${refs[q.si].key}@${q.d.pos}`, y);
+    }
+
+    /* playing techniques: italic, above the staff's ink */
+    for (const q of techQ) {
+      const x = xAt(q.gBar, q.t.pos) + 2;
+      const w = q.t.text.length * 7;
+      const y = Math.min(q.gBar.top - 14, shelves[q.si].aboveAt(x - 4, x + w) - 8) + q.dy;
+      txt(svg, x + q.dx, y, q.t.text, 't-tech', 'start', { tech: q.t.id });
+      shelves[q.si].add(x - 4, x + w, y - 12, y + 3);
     }
 
     /* harmony labels */

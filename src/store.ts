@@ -24,7 +24,7 @@ export interface Caret {
   staffKey: string;
   pos: number;
 }
-export type PopKind = 'dynamics' | 'meter' | 'key' | 'tempo' | 'bars' | 'lyrics' | 'tuplet' | 'lines' | 'rehearsal' | 'chord';
+export type PopKind = 'dynamics' | 'meter' | 'key' | 'tempo' | 'bars' | 'lyrics' | 'tuplet' | 'lines' | 'rehearsal' | 'chord' | 'technique';
 
 interface UIState {
   mode: Mode;
@@ -1522,6 +1522,19 @@ export const cmd = {
     toast(`${JUMP_TEXT[kind]} ${kind === 'segno' || kind === 'coda' ? 'at' : 'after'} that bar`);
   },
   /** A rehearsal mark at the bar of the caret / spot; empty text removes it. */
+  /** Upsert (or with empty text, remove) the playing technique at the caret / selection / spot. */
+  setTechnique(text: string) {
+    const a = anchor();
+    if (!a) return false;
+    mutate((p) => {
+      const t = flowOf(p, a.flowId).tracks[a.staffKey];
+      if (!t) return;
+      const kept = (t.techniques ?? []).filter((q) => q.pos !== a.pos);
+      t.techniques = [...kept, ...(text ? [{ id: uid('pt'), pos: a.pos, text }] : [])].sort((x, y) => x.pos - y.pos);
+      if (!t.techniques.length) delete t.techniques;
+    });
+    return true;
+  },
   /** Upsert (or with empty text, remove) the chord symbol at the caret / selection / spot. */
   setChordSymbol(name: string) {
     const a = anchor();

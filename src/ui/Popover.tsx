@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import { DYNAMICS } from '../model/dynamics';
 import { parseKey } from '../model/pitch';
 import { parseChordName } from '../model/chordsym';
+import { TECH_WORDS } from '../model/types';
 import { ORNAMENT_LABEL, parseOrnament } from '../model/ornaments';
 import { parseSpan, spanLabel } from '../model/spanners';
 import { activeFlow, cmd, type PopKind } from '../store';
@@ -171,6 +172,14 @@ const SPECS: Record<PopKind, Spec> = {
       const c = parseChordName(s);
       return c ? `${c.name} at this position` : null;
     },
+  },
+  technique: {
+    title: 'Playing technique',
+    icon: 'pz',
+    placeholder: 'pizz.',
+    hint: 'free text above the staff · pizz. arco con sord. mute open a 2 · empty removes',
+    chips: TECH_WORDS.slice(0, 8),
+    apply: (t) => cmd.setTechnique(t.trim()),
   },
   lyrics: {
     title: 'Lyric',

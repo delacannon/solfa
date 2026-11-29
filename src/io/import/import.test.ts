@@ -211,6 +211,22 @@ describe('MusicXML import', () => {
     expect(project.flows[0].harmony?.map((h) => [h.pos, h.name])).toEqual(f.harmony.map((h) => [h.pos, h.name]));
   });
 
+  it('round-trips playing techniques through MusicXML directions', () => {
+    const src = demoProject();
+    const f = src.flows[0];
+    const t = f.tracks[`${src.players[0].id}:0`];
+    t.techniques = [
+      { id: 'q1', pos: 0, text: 'pizz.' },
+      { id: 'q2', pos: 8 * TPQ, text: 'arco' },
+    ];
+    const { project } = buildProject(parseMusicXml(toMusicXml(src, f)));
+    const back = project.flows[0].tracks[`${project.players[0].id}:0`];
+    expect(back.techniques?.map((q) => [q.pos, q.text])).toEqual([
+      [0, 'pizz.'],
+      [8 * TPQ, 'arco'],
+    ]);
+  });
+
   it('round-trips ornaments and single-note tremolos through MusicXML', () => {
     const src = demoProject();
     const f = src.flows[0];

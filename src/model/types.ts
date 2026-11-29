@@ -65,6 +65,16 @@ export interface Dynamic {
   text: string;
 }
 
+/** A playing technique: italic instruction above the staff (`pizz.`, `con sord.`, `a 2`). */
+export interface Technique {
+  id: string;
+  pos: number;
+  text: string;
+}
+
+/** Techniques that change the sound until countermanded, and what restores them. */
+export const TECH_WORDS = ['pizz.', 'arco', 'con sord.', 'senza sord.', 'sul pont.', 'sul tasto', 'ord.', 'mute', 'open', 'a 2', 'solo', 'tutti'];
+
 /** Lines that run over a stretch of music. */
 export type SpanKind = 'slur' | 'hairpin' | 'ottava' | 'pedal' | 'trill' | 'gliss' | 'line';
 /** Kinds drawn from one note to another of a voice; the others run between positions. */
@@ -97,6 +107,7 @@ export interface Track {
   dynamics: Dynamic[];
   spanners: Spanner[];
   tuplets?: Tuplet[];
+  techniques?: Technique[];
   /** clef changes at barlines; before the first one the instrument's own clef applies */
   clefs?: ClefChange[];
 }

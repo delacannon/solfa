@@ -1,5 +1,5 @@
 import { STEP_NAMES, diatonic, fromDiatonic, midiOf } from '../../model/pitch';
-import { TPQ, type Artic, type Pitch } from '../../model/types';
+import { TECH_WORDS, TPQ, type Artic, type Pitch } from '../../model/types';
 import { parseChordName, qualityOf } from '../../model/chordsym';
 import { barStarts, bump, type RawNote, type RawPart, type RawScore, type RawSpan, type RawTuplet } from './build';
 import { clefOf, dig, kid, kids, num, parseXml, spell, str } from './xml';
@@ -212,6 +212,7 @@ export function parseMusicXml(src: string): RawScore {
             const bpm = num2(kid(el, 'sound')?.getAttribute('tempo')) ?? metronomeBpm(metro);
             const words = types.map((t) => str(t, 'words')).filter(Boolean).join(' ');
             if (bpm) addTempo(score, bar, bpm, words);
+            else if (TECH_WORDS.includes(words0)) (part.techniques ??= []).push({ staff, pos: at, text: words0 });
             break;
           }
           case 'harmony': {

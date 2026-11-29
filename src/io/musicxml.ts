@@ -26,6 +26,7 @@ export function toMusicXml(project: Project, flow: Flow): string {
     instrument(pl.instrumentId).staves.forEach((_, si) => {
       for (const b of bars) for (const t of notateStaff(flow.tracks[`${pl.id}:${si}`], b.start, b.len, b.meter, b.lead)) unit = gcd(unit, t.dur);
       for (const sp of flow.tracks[`${pl.id}:${si}`]?.spanners ?? []) unit = gcd(gcd(unit, sp.from), sp.to);
+      for (const q of flow.tracks[`${pl.id}:${si}`]?.techniques ?? []) unit = gcd(unit, q.pos);
     });
   for (const h of flow.harmony ?? []) unit = gcd(unit, h.pos);
   const ticks = (n: number) => Math.round(n / unit);
@@ -94,6 +95,14 @@ export function toMusicXml(project: Project, flow: Flow): string {
         x.push(
           `<direction placement="above"><direction-type>${tempo.text ? `<words font-weight="bold">${esc(tempo.text)}</words>` : ''}<metronome><beat-unit>quarter</beat-unit><per-minute>${tempo.bpm}</per-minute></metronome></direction-type><sound tempo="${tempo.bpm}"/></direction>`,
         );
+      ins.staves.forEach((_, si) => {
+        for (const q of flow.tracks[`${pl.id}:${si}`]?.techniques ?? []) {
+          if (q.pos < b.start || q.pos >= b.start + b.len) continue;
+          const off = q.pos > b.start ? `<offset>${ticks(q.pos - b.start)}</offset>` : '';
+          const st = ins.staves.length > 1 ? `<staff>${si + 1}</staff>` : '';
+          x.push(`<direction placement="above"><direction-type><words font-style="italic">${esc(q.text)}</words></direction-type>${off}${st}</direction>`);
+        }
+      });
       let cursor = 0;
       ins.staves.forEach((_, si) => {
         const tr = flow.tracks[`${pl.id}:${si}`];
