@@ -8,6 +8,10 @@ import { createRoot } from 'react-dom/client';
 import { App } from './ui/App';
 import './styles.css';
 import { cmd, useStore } from './store';
+import { file } from './ui/actions';
+import { setupInstall } from './ui/install';
+
+setupInstall((f) => void file.load(f));
 
 // dev builds expose the store for automated checks
 if (import.meta.env.DEV) Object.assign(window, { solfa: { cmd, useStore } });
