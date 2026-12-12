@@ -347,16 +347,32 @@ function StudyTools() {
     setTo(b);
     if (here) cmd.setStudyLoop({ from: a, to: b });
   };
-  const num = (v: string, fallback: number) => Math.max(0, Math.min(last, Math.round(+v) || fallback));
+  const first = bars[0].number;
+  /** n bars starting at the from bar (pulled back when that would run off the end) */
+  const span = (n: number) => {
+    const a = Math.min(from, Math.max(first, last - n + 1));
+    range(a, Math.min(last, a + n - 1));
+  };
   return (
     <div className="study-tools">
       <span className="study-tool">
         <button className={`study-btn ${here ? 'on' : ''}`} aria-pressed={!!here} onClick={() => cmd.setStudyLoop(here ? null : { from, to })} title="Repeat a passage round and round until it sits">
           <Repeat size={14} /> Loop bars
         </button>
-        <input type="number" aria-label="Loop from bar" min={0} max={last} value={from} onChange={(e) => range(num(e.target.value, from), to)} />
+        {/* moving one end past the other carries the other along, so the range never turns inside out */}
+        <BarField label="Loop from bar" value={from} min={first} max={last} onChange={(v) => range(v, Math.max(v, to))} />
         <span>–</span>
-        <input type="number" aria-label="Loop to bar" min={0} max={last} value={to} onChange={(e) => range(from, num(e.target.value, to))} />
+        <BarField label="Loop to bar" value={to} min={first} max={last} onChange={(v) => range(Math.min(from, v), v)} />
+        <span className="study-group" role="group" aria-label="Loop length in bars">
+          {[2, 3, 4].map((n) => (
+            <button key={n} className={to - from + 1 === n ? 'on' : ''} aria-pressed={to - from + 1 === n} onClick={() => span(n)} title={`Loop ${n} bars from bar ${from}`}>
+              {n}
+            </button>
+          ))}
+          <button className={from === first && to === last ? 'on' : ''} aria-pressed={from === first && to === last} onClick={() => range(first, last)} title="The whole piece">
+            All
+          </button>
+        </span>
         <button className={`study-btn ${rampUp ? 'on' : ''}`} aria-pressed={rampUp} disabled={!here} onClick={() => cmd.setRampUp(!rampUp)} title="Speed trainer: start slow, every pass of the loop is 5% faster until the written tempo">
           +5% each pass{rampUp ? ` · now ${Math.round(speed * 100)}%` : ''}
         </button>
@@ -384,6 +400,48 @@ function StudyTools() {
         <span className="study-hint">{midi?.length ? 'or play it: the piece waits for the right notes' : '← → keys · with a MIDI keyboard the piece waits for you'}</span>
       </span>
     </div>
+  );
+}
+
+/**
+ * A bar number that is easy to set: − and + step it, and typing is free (the box may be empty or
+ * half-typed) until Enter or leaving the box, when the number is taken and kept inside the piece.
+ */
+function BarField({ label, value, min, max, onChange }: { label: string; value: number; min: number; max: number; onChange: (v: number) => void }) {
+  const [draft, setDraft] = useState<string | null>(null);
+  const clamp = (v: number) => Math.max(min, Math.min(max, v));
+  const commit = () => {
+    if (draft === null) return;
+    const v = parseInt(draft, 10);
+    setDraft(null);
+    if (!Number.isNaN(v) && clamp(v) !== value) onChange(clamp(v));
+  };
+  return (
+    <span className="bar-field">
+      <button aria-label={`${label}: one less`} disabled={value <= min} onClick={() => onChange(clamp(value - 1))}>
+        <Minus size={13} />
+      </button>
+      <input
+        type="text"
+        inputMode="numeric"
+        pattern="[0-9]*"
+        aria-label={label}
+        value={draft ?? String(value)}
+        onFocus={(e) => e.currentTarget.select()}
+        onChange={(e) => setDraft(e.target.value.replace(/\D/g, '').slice(0, 4))}
+        onBlur={commit}
+        onKeyDown={(e) => {
+          // the arrows and the space bar belong to the box while typing, not to the study view
+          e.stopPropagation();
+          if (e.key === 'Enter') e.currentTarget.blur();
+          else if (e.key === 'Escape') (setDraft(null), e.currentTarget.blur());
+          else if (e.key === 'ArrowUp' || e.key === 'ArrowDown') (e.preventDefault(), setDraft(null), onChange(clamp(value + (e.key === 'ArrowUp' ? 1 : -1))));
+        }}
+      />
+      <button aria-label={`${label}: one more`} disabled={value >= max} onClick={() => onChange(clamp(value + 1))}>
+        <Plus size={13} />
+      </button>
+    </span>
   );
 }
 
