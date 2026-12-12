@@ -5,6 +5,7 @@ import { barAt, barMap, flowLength, playOrder, posAtSeconds, secondsAt } from '.
 import { val, type Flow, type Pitch, type Project, type Sound } from '../model/types';
 import { tremStrokes } from '../model/ornaments';
 import { SAMPLE_SETS, sampleMidi } from './samples';
+import { connectMt32, disconnectMt32, mt32Note, mt32On, mt32Silence, type Roms } from './mt32';
 
 interface Patch {
   osc: [OscillatorType, number, number, number][]; // type, freq ratio, gain, detune cents
@@ -32,6 +33,8 @@ export { VEL };
 
 let ctx: AudioContext | null = null;
 let out: AudioNode;
+/** Everything that is heard passes through here (a recording taps it). */
+let master: AudioNode;
 let live: { stop: () => void }[] = [];
 let raf = 0;
 
@@ -41,6 +44,7 @@ function audio(): AudioContext {
   const comp = ctx.createDynamicsCompressor();
   comp.threshold.value = -16;
   comp.connect(ctx.destination);
+  master = comp;
   const bus = ctx.createGain();
   bus.gain.value = 0.5;
   bus.connect(comp);
@@ -148,7 +152,35 @@ function sampleNote(set: string, sound: Sound, t0: number, dur: number, midi: nu
   return true;
 }
 
+/** Switch playback to the MT-32 emulator (false: no ROMs yet, ask for them) or back to the built-in sounds. */
+export async function useMt32(on: boolean, roms?: Roms | null): Promise<boolean> {
+  stop();
+  if (!on) {
+    disconnectMt32();
+    return true;
+  }
+  const a = audio();
+  void a.resume();
+  const mix = a.createGain();
+  mix.gain.value = 1.6;
+  mix.connect(master);
+  return connectMt32(a, mix, roms);
+}
+
+/** The sound of the app as a stream, for recording. */
+export function audioStream(): MediaStream {
+  const a = audio();
+  const tap = a.createMediaStreamDestination();
+  master.connect(tap);
+  return tap.stream;
+}
+
 function tone(t0: number, dur: number, midi: number, vel: number, sound: Sound, dest: AudioNode, set?: string) {
+  if (mt32On()) {
+    // a player's volume fader (0.8 = as written) scales how hard the note is struck
+    const fader = dest !== out && dest instanceof GainNode ? dest.gain.value / 0.8 : 1;
+    return mt32Note(t0, dur, midi, vel * fader, sound);
+  }
   if (set && sampleNote(set, sound, t0, dur, midi, vel, dest)) return;
   const a = audio();
   const p = PATCH[sound];
@@ -230,12 +262,17 @@ export function metronome(beatSec: number, beatsPerBar: number, countIn: number)
 }
 
 let session = 0;
+let pump = 0;
+/** Seconds of music kept scheduled ahead of the playhead (background-tab timers fire once a second). */
+const LOOKAHEAD = 3;
 
 export function stop() {
   session++;
   cancelAnimationFrame(raf);
+  clearInterval(pump);
   live.forEach((h) => h.stop());
   live = [];
+  mt32Silence();
 }
 
 /** Play from `fromPos`; with `toPos` stop exactly there (loop playback restarts from `onEnd`). */
@@ -273,6 +310,11 @@ function start(project: Project, flow: Flow, fromPos: number, onPos: (pos: numbe
     return out;
   });
   const anySolo = project.players.some((p) => p.solo);
+  // notes are handed to the audio graph a few seconds ahead of time, not all at once: a long score
+  // scheduled whole puts thousands of idle nodes on the audio thread, which then cannot keep up
+  const queue: { t: number; run: () => void }[] = [];
+  const later = (when: number, len: number, midi: number, vel: number, sound: Sound, dest: AudioNode, set?: string) =>
+    queue.push({ t: when, run: () => tone(when, len, midi, vel, sound, dest, set) });
 
   for (const pl of project.players) {
     if (pl.mute || (anySolo && !pl.solo)) continue;
@@ -312,7 +354,7 @@ function start(project: Project, flow: Flow, fromPos: number, onPos: (pos: numbe
           for (const p of ev.pitches) {
             const up = p.step === 6 ? { step: 0, octave: p.octave + 1 } : { step: p.step + 1, octave: p.octave };
             const upper = midiOf({ ...up, alter: keyAlter(fifths, up.step) });
-            for (let t = 0, i = 0; t < len - 0.02; t += each, i++) tone(when + t, Math.min(each * 1.1, len - t), i % 2 ? upper : midiOf(p), vel * (i ? 0.85 : 1), ins.sound, gain, ins.samples);
+            for (let t = 0, i = 0; t < len - 0.02; t += each, i++) later(when + t, Math.min(each * 1.1, len - t), i % 2 ? upper : midiOf(p), vel * (i ? 0.85 : 1), ins.sound, gain, ins.samples);
           }
           continue;
         }
@@ -332,38 +374,46 @@ function start(project: Project, flow: Flow, fromPos: number, onPos: (pos: numbe
           const secPerTick = len / (Math.min(ev.pos + ev.dur, seg.to) - s);
           const each = Math.max(0.05, secPerTick * val(8 * 2 ** (strokes - 1)));
           for (let t = 0; t < len - 0.02; t += each)
-            for (const p of ev.pitches) tone(when + t, Math.min(each * 1.05, len - t), drumKey(ins, p) ?? midiOf(p), vel * (t ? 0.9 : 1), ins.sound, gain, ins.samples);
+            for (const p of ev.pitches) later(when + t, Math.min(each * 1.05, len - t), drumKey(ins, p) ?? midiOf(p), vel * (t ? 0.9 : 1), ins.sound, gain, ins.samples);
         } else if ((orn === 'mordent' || orn === 'invMordent') && len > 0.2) {
           // main–neighbour–main; the neighbour below for a mordent, above when inverted
           const each = 0.07;
           for (const p of ev.pitches) {
             const nb = orn === 'mordent' ? dnKey(p) : upKey(p);
-            tone(when, each, midiOf(p), vel, ins.sound, gain, ins.samples);
-            tone(when + each, each, midiOf(nb), vel * 0.85, ins.sound, gain, ins.samples);
-            tone(when + each * 2, len - each * 2, midiOf(p), vel * 0.95, ins.sound, gain, ins.samples);
+            later(when, each, midiOf(p), vel, ins.sound, gain, ins.samples);
+            later(when + each, each, midiOf(nb), vel * 0.85, ins.sound, gain, ins.samples);
+            later(when + each * 2, len - each * 2, midiOf(p), vel * 0.95, ins.sound, gain, ins.samples);
           }
         } else if ((orn === 'turn' || orn === 'invTurn') && len > 0.3) {
           // held note, then the 4-note turn figure in its second half
           const q = Math.min(0.09, len / 8);
           const t1 = len - 4 * q;
           for (const p of ev.pitches) {
-            tone(when, t1, midiOf(p), vel, ins.sound, gain, ins.samples);
+            later(when, t1, midiOf(p), vel, ins.sound, gain, ins.samples);
             const seq = orn === 'turn' ? [upKey(p), p, dnKey(p), p] : [dnKey(p), p, upKey(p), p];
-            seq.forEach((n, i) => tone(when + t1 + i * q, q * 1.1, midiOf(n), vel * 0.85, ins.sound, gain, ins.samples));
+            seq.forEach((n, i) => later(when + t1 + i * q, q * 1.1, midiOf(n), vel * 0.85, ins.sound, gain, ins.samples));
           }
-        } else for (const p of ev.pitches) tone(when, len, drumKey(ins, p) ?? midiOf(p), vel, ins.sound, gain, ins.samples);
+        } else for (const p of ev.pitches) later(when, len, drumKey(ins, p) ?? midiOf(p), vel, ins.sound, gain, ins.samples);
         // grace notes: quick, lighter, squeezed in just ahead of the beat
         if (ev.graces?.length && ev.pos >= seg.from) {
           const each = Math.min(0.07, 0.2 / ev.graces.length);
           ev.graces.forEach((chord, i) => {
             const at = Math.max(t0, when - (ev.graces!.length - i) * each);
-            for (const p of chord) tone(at, each * 1.4, midiOf(p), vel * 0.8, ins.sound, gain, ins.samples);
+            for (const p of chord) later(at, each * 1.4, midiOf(p), vel * 0.8, ins.sound, gain, ins.samples);
           });
         }
       }
     });
   }
 
+  queue.sort((x, y) => x.t - y.t);
+  let next = 0;
+  const feed = () => {
+    while (next < queue.length && queue[next].t < a.currentTime + LOOKAHEAD) queue[next++].run();
+  };
+  feed();
+  // a timer, not the animation frame: playback carries on in a background tab
+  pump = window.setInterval(feed, 250);
   const endSec = clock;
   const tick = () => {
     const el = a.currentTime - t0;

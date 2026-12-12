@@ -2,6 +2,8 @@ import { produce } from 'immer';
 import { create } from 'zustand';
 import { persist, type PersistStorage, type StorageValue } from 'zustand/middleware';
 import { connectMidi, midiGranted, midiSupported } from './audio/midiIn';
+import { romsFromFiles, type Roms } from './audio/mt32';
+import { captureSupported, startCapture, type Capture } from './audio/capture';
 import * as audio from './audio/player';
 import { splitHands, tidy, type Played } from './io/import/perform';
 import { isProject } from './io/files';
@@ -73,6 +75,10 @@ interface UIState {
   loop: { flowId: string; from: number; to: number } | null;
   /** connected MIDI keyboards, null = not connected yet */
   midi: string[] | null;
+  /** playback through the MT-32 emulator instead of the built-in sounds */
+  mt32: 'off' | 'loading' | 'on';
+  /** a video of the playback is being recorded */
+  filming: boolean;
   /** live recording from a MIDI keyboard: 'count' during the count-in bar */
   recording: false | 'count' | 'on';
   toast: string | null;
@@ -181,6 +187,8 @@ export const useStore = create<State>()(
   playPos: null,
   loop: null,
   midi: null,
+  mt32: 'off',
+  filming: false,
   recording: false,
   toast: null,
   clipboard: null,
@@ -255,6 +263,16 @@ export function toast(msg: string, ms = 2600) {
 
 export const activeLayout = (s: State = get()) => s.project.layouts.find((l) => l.id === s.layoutId) ?? s.project.layouts[0];
 export const activeFlow = (s: State = get()) => s.project.flows.find((f) => f.id === s.flowId) ?? s.project.flows[0];
+
+/** Name of the custom layout the top bar's player checkboxes edit. */
+const SELECTION = 'Selection';
+
+/** The project as playback hears it: only the players of the layout on screen sound (a part, a selection); the full score plays everyone. */
+const heard = (s: State = get()): Project => {
+  const layout = activeLayout(s);
+  if (layout.kind === 'score' || layout.playerIds.length >= s.project.players.length) return s.project;
+  return { ...s.project, players: s.project.players.filter((p) => layout.playerIds.includes(p.id)) };
+};
 
 interface Located {
   flow: Flow;
@@ -1758,6 +1776,42 @@ export const cmd = {
     });
     set({ layoutId: id });
   },
+  /**
+   * Show or hide one player in what is on screen. Any mix of players lives in a custom layout called
+   * "Selection" (made on first use, with the options of the layout it was picked from); one player
+   * alone is that player's part, everyone is the full score.
+   */
+  togglePlayerShown(playerId: string) {
+    const want = new Set(activeLayout().playerIds);
+    if (want.has(playerId)) want.delete(playerId);
+    else want.add(playerId);
+    cmd.showPlayers([...want]);
+  },
+  /** Put exactly these players on screen (see `togglePlayerShown`). */
+  showPlayers(playerIds: string[]) {
+    const s = get();
+    const now = activeLayout(s);
+    const ids = s.project.players.map((p) => p.id).filter((id) => playerIds.includes(id));
+    if (!ids.length) return;
+    const ready =
+      ids.length === s.project.players.length
+        ? s.project.layouts.find((l) => l.kind === 'score')
+        : ids.length === 1
+          ? s.project.layouts.find((l) => l.kind === 'part' && l.playerIds[0] === ids[0])
+          : undefined;
+    if (ready) return set({ layoutId: ready.id, caret: null, spot: null });
+    let id = '';
+    mutate((p) => {
+      let l = p.layouts.find((x) => x.kind === 'custom' && x.name === SELECTION);
+      if (!l) {
+        l = { id: uid('l'), name: SELECTION, kind: 'custom', playerIds: [], opts: { ...now.opts, transposed: undefined } };
+        p.layouts.push(l);
+      }
+      l.playerIds = ids;
+      id = l.id;
+    });
+    set({ layoutId: id, caret: null, spot: null });
+  },
   removeLayout(id: string) {
     const s = get();
     if (s.project.layouts.length <= 1) return;
@@ -1817,6 +1871,77 @@ export const cmd = {
       return false;
     }
   },
+  /** MT-32 sound on / off. The first time, the two ROM files are asked for; they stay in this browser. */
+  async toggleMt32() {
+    const s = get();
+    if (s.mt32 === 'loading') return;
+    if (s.playing) cmd.stop();
+    if (s.mt32 === 'on') {
+      await audio.useMt32(false);
+      localStorage.removeItem(MT32_KEY);
+      set({ mt32: 'off' });
+      return toast('Built-in sounds');
+    }
+    set({ mt32: 'loading' });
+    try {
+      let ok = await audio.useMt32(true);
+      if (!ok) {
+        toast('Choose the two MT-32 ROM files (control and PCM)', 6000);
+        const roms = await pickRoms();
+        if (!roms) {
+          set({ mt32: 'off' });
+          return toast('MT-32 needs its control ROM (64 KB) and PCM ROM (512 KB) — pick both files together', 6000);
+        }
+        ok = await audio.useMt32(true, roms);
+      }
+      set({ mt32: ok ? 'on' : 'off' });
+      if (ok) {
+        localStorage.setItem(MT32_KEY, '1');
+        toast('MT-32 sound on — playback uses the Roland MT-32 emulator');
+      }
+    } catch (e) {
+      set({ mt32: 'off' });
+      toast(e instanceof Error ? e.message : 'MT-32 could not start', 5000);
+    }
+  },
+  /** Record a video (this tab's picture, the app's sound) of the playback; stopping playback saves it. */
+  async toggleVideo() {
+    if (film) return cmd.stop();
+    if (!captureSupported()) return toast('This browser cannot record the tab', 4000);
+    if (get().playing) cmd.stop();
+    let capture: Capture;
+    try {
+      capture = await startCapture(audio.audioStream(), document.querySelector('.pages')?.closest('.main > *') ?? document.querySelector('.main'));
+    } catch {
+      return toast('Recording was not allowed');
+    }
+    film = capture;
+    set({ filming: true });
+    const title = get().project.title || 'solfa';
+    const save = async () => {
+      if (film !== capture) return;
+      film = null;
+      unwatch();
+      // let the last notes ring out
+      await new Promise((r) => setTimeout(r, 900));
+      const blob = await capture.finish();
+      set({ filming: false });
+      const a = document.createElement('a');
+      a.href = URL.createObjectURL(blob);
+      a.download = `${title}.webm`;
+      a.click();
+      setTimeout(() => URL.revokeObjectURL(a.href), 10_000);
+      toast(`Video saved: ${title}.webm`, 4000);
+    };
+    capture.onEnded = () => {
+      if (get().playing) cmd.stop();
+      void save();
+    };
+    // the browser's prompt has just closed: give the picture a moment, then play
+    await new Promise((r) => setTimeout(r, 400));
+    cmd.togglePlay();
+    const unwatch = useStore.subscribe((now, was) => was.playing && !now.playing && void save());
+  },
   /** Record live playing from the caret, with a one-bar count-in. Press again to stop and notate. */
   async toggleRecord() {
     const s = get();
@@ -1847,6 +1972,11 @@ export const cmd = {
 
   /* playback */
   togglePlay(fromStart = false) {
+    // MT-32 sound was on last time: bring it back with the first Play (audio cannot start before a click)
+    if (!mt32Restored && mt32Wanted() && get().mt32 === 'off' && !get().playing) {
+      mt32Restored = true;
+      return void cmd.toggleMt32().then(() => cmd.togglePlay(fromStart));
+    }
     if (get().recording) return finishRecording();
     const s = get();
     if (s.playing) {
@@ -1861,7 +1991,7 @@ export const cmd = {
       const from = bars[Math.min(lp.from, bars.length - 1)].start;
       const round = () => {
         set({ playing: true, playPos: from });
-        audio.play(get().project, activeFlow(), from, (pos) => set({ playPos: pos }), () => (get().loop === lp && get().playing ? round() : set({ playing: false, playPos: null })), last.start + last.len);
+        audio.play(heard(), activeFlow(), from, (pos) => set({ playPos: pos }), () => (get().loop === lp && get().playing ? round() : set({ playing: false, playPos: null })), last.start + last.len);
       };
       return round();
     }
@@ -1870,7 +2000,7 @@ export const cmd = {
     if (from >= flowLength(barMap(flow)) - 1) from = 0;
     set({ playing: true, playPos: from });
     audio.play(
-      s.project,
+      heard(s),
       flow,
       from,
       (pos) => set({ playPos: pos }),
@@ -1900,6 +2030,25 @@ interface Recording {
 let rec: Recording | null = null;
 const held = new Set<number>();
 let chordBuf: number[] = [];
+const MT32_KEY = 'solfa-mt32';
+/** Was MT-32 sound on last time? (It restarts with the first Play: audio needs a click first.) */
+export const mt32Wanted = () => typeof localStorage !== 'undefined' && localStorage.getItem(MT32_KEY) === '1';
+let film: Capture | null = null;
+let mt32Restored = false;
+
+/** The browser's file dialog for the two ROM files. */
+function pickRoms(): Promise<Roms | null> {
+  return new Promise((ok) => {
+    const input = document.createElement('input');
+    input.type = 'file';
+    input.multiple = true;
+    input.accept = '.rom,.ROM,.bin';
+    input.onchange = () => void romsFromFiles([...(input.files ?? [])]).then(ok);
+    input.addEventListener('cancel', () => ok(null));
+    input.click();
+  });
+}
+
 /** Recorded playing is notated in 16ths. */
 const REC_GRID = val(16);
 

@@ -318,6 +318,8 @@ export interface LayoutOptions {
   /** 0 = automatic */
   barsPerSystem: number;
   barNumbers: boolean;
+  /** one octave of piano keys under the staff: chord symbols with right-hand fingers, other bars with the keys their notes use */
+  keyboards?: boolean;
   /** show transposing instruments at written pitch (parts) instead of concert pitch */
   transposed?: boolean;
   /** running header on pages after the first; tokens: {title} {subtitle} {composer} {layout} {page} */

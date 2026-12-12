@@ -467,6 +467,10 @@ export function EngraveInspector() {
           <input type="checkbox" checked={!!o.divisi} onChange={(e) => cmd.setOpt({ divisi: e.target.checked || undefined })} />
           Divisi as separate staves
         </label>
+        <label className="check" title="One octave of piano keys under the staff: each chord symbol's notes with right-hand fingers numbered from the root; bars without a chord symbol show the keys their notes use">
+          <input type="checkbox" checked={!!o.keyboards} onChange={(e) => cmd.setOpt({ keyboards: e.target.checked || undefined })} />
+          Piano keys under the staff
+        </label>
         <label className="check" title="Clarinets, horns, saxophones… shown as the player reads them, with their own key signature">
           <input type="checkbox" checked={!!o.transposed} onChange={(e) => cmd.setOpt({ transposed: e.target.checked })} />
           Transposed pitch (off = concert pitch)

@@ -2,14 +2,15 @@
  * Solfa's own engraving renderer: SMuFL glyphs straight to SVG, no VexFlow. Same `Plan` in,
  * same `Geometry` out, so the UI (selection, caret, playhead, menus) cannot tell the difference.
  */
+import { CHORD_FINGERS, chordKeys, nameChord } from '../model/chordsym';
 import { tremStrokes } from '../model/ornaments';
 import { kitItemOf } from '../model/instruments';
 import { propReader } from '../model/props';
-import { keyAlter, sortPitches } from '../model/pitch';
+import { keyAlter, midiOf, sortPitches } from '../model/pitch';
 import { ottavaAt } from '../model/spanners';
 import { barMap } from '../model/time';
 import { clefAt, staffShift, toWritten, writtenFifths } from '../model/transpose';
-import { JUMP_TEXT, val, type Artic, type Clef, type Cue, type Flow, type Ossia, type NoteEvent, type Pitch, type Project } from '../model/types';
+import { JUMP_TEXT, WHOLE, val, type Artic, type Clef, type Cue, type Flow, type Ossia, type NoteEvent, type Pitch, type Project } from '../model/types';
 import { dynGlyphs, xAt, type BarGeo, type Geometry, type Plan, type TokenGeo } from './layout';
 import type { Token } from './notate';
 import { drawSpanners } from './spanners';
@@ -39,6 +40,65 @@ const glyph = (parent: Element, x: number, y: number, g: string, data?: Record<s
 const line = (parent: Element, x1: number, y1: number, x2: number, y2: number, w: number) =>
   el(parent, 'line', { x1, y1, x2, y2, stroke: INK, 'stroke-width': w });
 const rect = (parent: Element, x: number, y: number, w: number, h: number) => el(parent, 'rect', { x, y, width: w, height: h, fill: INK });
+
+/* ───────── chord keyboards ───────── */
+
+const KEY_W = 13;
+const KEY_H = 42;
+const BLACK_W = 8;
+const BLACK_H = 26;
+const DOT = 4.9;
+const WHITE_PC = [0, 2, 4, 5, 7, 9, 11];
+/** black keys: pitch class → the white key (0–6) it sits to the right of */
+const BLACK_AFTER: Record<number, number> = { 1: 0, 3: 1, 6: 3, 8: 4, 10: 5 };
+const PRESSED = '#e2421f';
+
+const KEYBOARD_W = 7 * KEY_W;
+
+interface KeyboardSpec {
+  /** pressed keys as semitones above the keyboard's first C, each with the number shown on it */
+  keys: { at: number; n?: number }[];
+  /** how many octaves are drawn (default 1) */
+  octaves?: number;
+  /** left hand's key of a slash chord (semitones above the first C): a ring */
+  bass?: number;
+  /** names written under each octave's C key (`C3`, `C4` …) */
+  cNames?: string[];
+  /** chord name, right-aligned under the keys */
+  name?: string;
+}
+
+/** Piano keys from a C upwards with some of them pressed; `scale` shrinks the diagram into a narrow space. */
+function keyboard(parent: Element, x0: number, y0: number, spec: KeyboardSpec, scale = 1) {
+  const g = el(parent, 'g', { class: 'kbd', transform: `translate(${x0.toFixed(2)} ${y0.toFixed(2)}) scale(${scale.toFixed(3)})` });
+  const octaves = spec.octaves ?? 1;
+  const pressed = new Set(spec.keys.map((k) => k.at));
+  const centre = (at: number) => {
+    const o = Math.floor(at / 12) * KEYBOARD_W;
+    const p = at % 12;
+    return p in BLACK_AFTER ? { cx: o + (BLACK_AFTER[p] + 1) * KEY_W, cy: BLACK_H - DOT - 2 } : { cx: o + (WHITE_PC.indexOf(p) + 0.5) * KEY_W, cy: KEY_H - DOT - 2.5 };
+  };
+  for (let o = 0; o < octaves; o++) {
+    const x = o * KEYBOARD_W;
+    for (let i = 0; i < 7; i++)
+      el(g, 'rect', { x: x + i * KEY_W, y: 0, width: KEY_W, height: KEY_H, fill: pressed.has(o * 12 + WHITE_PC[i]) ? '#ffd9cf' : '#fffdf7', stroke: INK, 'stroke-width': 0.8 });
+    for (const after of Object.values(BLACK_AFTER)) el(g, 'rect', { x: x + (after + 1) * KEY_W - BLACK_W / 2, y: 0, width: BLACK_W, height: BLACK_H, fill: INK });
+    // each octave starts at a heavier line with its C named underneath
+    if (o) el(g, 'line', { x1: x, y1: 0, x2: x, y2: KEY_H + 3, stroke: INK, 'stroke-width': 1.6 });
+    if (spec.cNames?.[o]) el(g, 'text', { x: x + 1, y: KEY_H + 9.5, class: 't-octave-key', fill: INK }).textContent = spec.cNames[o];
+  }
+  for (const k of spec.keys) {
+    const { cx, cy } = centre(k.at);
+    el(g, 'circle', { cx, cy, r: DOT, fill: PRESSED, stroke: '#fffdf7', 'stroke-width': 0.8 });
+    if (k.n !== undefined) el(g, 'text', { x: cx, y: cy + 2.9, class: k.n > 9 ? 't-finger-key small' : 't-finger-key', 'text-anchor': 'middle', fill: '#fff' }).textContent = String(k.n);
+  }
+  if (spec.bass !== undefined) {
+    const { cx, cy } = centre(spec.bass);
+    const tone = pressed.has(spec.bass);
+    el(g, 'circle', { cx, cy, r: tone ? DOT + 1.9 : DOT - 0.6, fill: tone ? 'none' : '#fffdf7', stroke: tone ? INK : PRESSED, 'stroke-width': 1.3 });
+  }
+  if (spec.name) el(g, 'text', { x: octaves * KEYBOARD_W, y: KEY_H + 9.5, class: 't-chord-key', 'text-anchor': 'end', fill: INK }).textContent = spec.name;
+}
 
 /* ───────── pitch → staff position ───────── */
 
@@ -906,6 +966,73 @@ export function drawPageSolfa(plan: Plan, project: Project, pageIdx: number, hos
       const x = xAt(g, h.pos) + 2;
       txt(svg, x, sys.y - 18, h.name, 't-chord', 'start', { harmony: h.id });
       txt(svg, x, sysBottom + 50, h.roman, 't-roman', 'start', { harmony: h.id });
+      const chord = plan.keyboards ? chordKeys(h.name) : null;
+      if (chord) {
+        // a chord symbol names no octave: one octave, right-hand fingers from the root
+        const fingers = CHORD_FINGERS[chord.tones.length];
+        keyboard(svg, x, sysBottom + 60, { keys: chord.tones.map((at, i) => ({ at, n: fingers?.[i] })), bass: chord.bass });
+      }
+    }
+    /* every pitched staff shows, just below it, the keys of each bar without a chord symbol (a piano: one row per hand) */
+    if (plan.keyboards) {
+      const sysBars = geo.bars.filter((b) => b.page === pageIdx && b.flowId === flow.id && b.staffKey === refs[0].key && b.sysTop === sys.y);
+      const labelled = !!flow.harmony?.length;
+      const x0 = sysBars[0]?.x ?? 0;
+      const x1 = sysBars.length ? sysBars[sysBars.length - 1].x + sysBars[sysBars.length - 1].w : 0;
+      refs.forEach((bottom, bi) => {
+        if (bottom.ins.perc !== undefined || bottom.ins.kit) return;
+        const y = bi === refs.length - 1 && labelled ? sysBottom + 60 : Math.max(staffTop(bi) + 62, shelves[bi].belowAt(x0, x1) + 10);
+        for (const g of sysBars) {
+          if (flow.harmony?.some((h) => h.pos >= g.start && h.pos < g.start + g.len)) continue;
+          // One keyboard per chord: repeated strikes of the same chord share one, a new chord gets its own.
+          // Single notes (a melody, an arpeggio) are gathered per half bar in 4/4 and 6/8, per bar otherwise.
+          const m = allBars[g.bar]?.meter;
+          const halves = m && g.len === (WHOLE * m.num) / m.den && ((m.den === 4 && m.num % 2 === 0 && m.num >= 4) || (m.den === 8 && m.num % 6 === 0));
+          const mid = halves ? g.start + g.len / 2 : Infinity;
+          const groups: { at: number; chord: string; midis: number[] }[] = [];
+          const evs = (flow.tracks[bottom.key]?.events ?? []).filter((ev) => ev.pitches.length && ev.pos + ev.dur > g.start && ev.pos < g.start + g.len).sort((x, y) => x.pos - y.pos);
+          for (const ev of evs) {
+            const at = Math.max(ev.pos, g.start); // a note tied over the barline is held from the bar's start
+            const midis = ev.pitches.map(midiOf).sort((x, y) => x - y);
+            const chord = midis.length > 1 ? midis.join() : '';
+            const cur = groups[groups.length - 1];
+            if (cur && cur.chord === chord && (chord || cur.at < mid === at < mid)) {
+              if (!chord) cur.midis.push(...midis);
+            } else groups.push({ at, chord, midis: [...midis] });
+          }
+          // the keys where they really are on the instrument: from the C below the lowest note to the B above
+          // the highest, every octave's C named (C4 = middle C), numbered in the order they are played
+          const specs = groups.map((gr) => {
+            const hit = [...new Set(gr.midis)];
+            const lo = Math.floor(Math.min(...hit) / 12);
+            const octaves = Math.floor(Math.max(...hit) / 12) - lo + 1;
+            const spec: KeyboardSpec = {
+              keys: hit.map((k, n) => ({ at: k - lo * 12, n: n + 1 })),
+              octaves,
+              cNames: Array.from({ length: octaves }, (_, o) => `C${lo + o - 1}`),
+              name: nameChord(hit, Math.min(...hit), g.fifths < 0) ?? undefined,
+            };
+            return { spec, at: gr.at, octaves };
+          });
+          // one size for the whole bar; each diagram starts under its first note when the bar has the room,
+          // and is pushed left only as far as the ones after it need
+          const GAP = 6;
+          const left = g.x + 4;
+          const right = g.x + g.w - 4;
+          const units = specs.reduce((a, x) => a + x.octaves, 0);
+          const scale = Math.max(0.3, Math.min(1, (right - left - GAP * (specs.length - 1)) / (units * KEYBOARD_W)));
+          let after = 0; // width the diagrams still to come need
+          const need = specs.map((x) => x.octaves * KEYBOARD_W * scale + GAP);
+          const tail = need.map((_, i) => need.slice(i).reduce((a, b) => a + b, 0) - GAP);
+          let x = left;
+          specs.forEach((sp, i) => {
+            after = tail[i];
+            x = Math.max(left, Math.min(Math.max(x, i ? xAt(g, sp.at) - 8 : left), right - after));
+            keyboard(svg, x, y, sp.spec, scale);
+            x += need[i];
+          });
+        }
+      });
     }
 
     /* dangling ties run to the barline */

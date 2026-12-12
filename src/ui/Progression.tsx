@@ -1,4 +1,4 @@
-import { Dices, Eraser, Play as PlayIcon, Square } from 'lucide-react';
+import { Dices, Eraser, Piano, Play as PlayIcon, Square } from 'lucide-react';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import * as audio from '../audio/player';
 import { generateProgression, type Generated } from '../model/generate';
@@ -7,7 +7,7 @@ import { PATTERNS, type Pattern } from '../model/accompany';
 import { FORMS, type Form } from '../model/melody';
 import { midiOf } from '../model/pitch';
 import { barAt, barMap, tempoAtBar } from '../model/time';
-import { activeFlow, anchor, cmd, staffInfo, useStore } from '../store';
+import { activeFlow, activeLayout, anchor, cmd, staffInfo, useStore } from '../store';
 import { useShallow } from 'zustand/react/shallow';
 
 type Per = 'bar' | 'half' | 'beat' | 'row';
@@ -54,6 +54,7 @@ export function Progression() {
   const flow = useStore((s) => activeFlow(s));
   const a = useStore(useShallow((s) => anchor(s)));
   const hasLabels = !!flow.harmony?.length;
+  const keyboards = useStore((s) => !!activeLayout(s).opts.keyboards);
   const [minor, setMinor] = useState(false);
   const [sevenths, setSevenths] = useState(false);
   const [per, setPer] = useState<Per>('bar');
@@ -297,6 +298,15 @@ export function Progression() {
         </button>
         <button className="btn primary" disabled={!chords.length} onClick={() => cmd.writeProgression(text, { minor, sevenths, per, notes, fifths, voicing, melody: melody ?? undefined, pattern })}>
           Write at bar {bar.index + 1}
+        </button>
+        <button
+          className={`icon-btn${keyboards ? ' on' : ''}`}
+          aria-pressed={keyboards}
+          aria-label="Piano keys under chord symbols"
+          title="Piano keys under the staff: chord symbols with right-hand fingers, other bars with the keys their notes use"
+          onClick={() => cmd.setOpt({ keyboards: !keyboards || undefined })}
+        >
+          <Piano size={15} />
         </button>
         {hasLabels && (
           <button className="icon-btn" aria-label="Remove chord labels from the score" title="Remove chord names and numerals from the score (notes stay)" onClick={cmd.clearHarmony}>

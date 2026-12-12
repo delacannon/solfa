@@ -7,6 +7,9 @@ import { WHOLE, staffKey, val, type Clef, type Flow, type Instrument, type Inter
 import { notateStaff, type Token } from './notate';
 import type { SpanGeo } from './spanners';
 
+/** Height kept under a system for the chord keyboards (see `keyboard` in render.ts). */
+const KEYBOARD_ROOM = 50;
+
 /* ───────────────────────── plan ───────────────────────── */
 
 export interface StaffRef {
@@ -73,6 +76,7 @@ export interface Plan {
   margin: number;
   staffDist: number;
   barNumbers: boolean;
+  keyboards: boolean;
   transposed: boolean;
   staves: StaffRef[];
   /** layout whose local properties apply */
@@ -299,6 +303,7 @@ export function computePlan(project: Project, layout: Layout): Plan {
 
     // chord names above and roman numerals below need their own room
     const harm = flow.harmony?.length ? 1 : 0;
+    const keys = o.keyboards ? KEYBOARD_ROOM + (harm ? 0 : 24) : 0;
     systems.forEach((sysBars, si) => {
       // vertical spacing follows the ink: staves with ledger lines, lyrics or dynamics get more room
       const from = sysBars[0].info.start;
@@ -306,7 +311,10 @@ export function computePlan(project: Project, layout: Layout): Plan {
       const ext = staves.map((st) => inkExtents(flow, st, from, to, !!o.transposed));
       const tops: number[] = [0];
       for (let i = 1; i < staves.length; i++) {
-        const want = (ext[i - 1]?.below ?? 0) + (ext[i]?.above ?? 0) + 14;
+        // keyboards sit under every pitched staff
+        const above = staves[i - 1];
+        const kbd = o.keyboards && above.ins.perc === undefined && !above.ins.kit ? KEYBOARD_ROOM + 24 : 0;
+        const want = (ext[i - 1]?.below ?? 0) + (ext[i]?.above ?? 0) + 14 + kbd;
         tops.push(tops[i - 1] + 40 + Math.max(staffDist - 40, want));
       }
       const sysH = (tops[tops.length - 1] ?? 0) + 40;
@@ -327,7 +335,7 @@ export function computePlan(project: Project, layout: Layout): Plan {
         x += b.w;
       }
       page.systems.push({ flowIdx, bars: sysBars, x: margin + indent, y, firstOfFlow: si === 0, tops });
-      y += sysH + sysGap + harm * 24 + Math.max(0, (ext[ext.length - 1]?.below ?? 0) - 24);
+      y += sysH + sysGap + harm * 24 + keys + Math.max(0, (ext[ext.length - 1]?.below ?? 0) - 24);
     });
     y += 20;
   });
@@ -349,7 +357,7 @@ export function computePlan(project: Project, layout: Layout): Plan {
     }
   });
 
-  return { pages, W, H, mmW, mmH, pxW, pxH, margin, staffDist, barNumbers: o.barNumbers, transposed: !!o.transposed, staves, layoutId: layout.id };
+  return { pages, W, H, mmW, mmH, pxW, pxH, margin, staffDist, barNumbers: o.barNumbers, keyboards: !!o.keyboards, transposed: !!o.transposed, staves, layoutId: layout.id };
 }
 
 /* ───────────────────────── geometry ───────────────────────── */

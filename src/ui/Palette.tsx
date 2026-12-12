@@ -3,6 +3,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { cmd } from '../store';
 import { Kbd } from './bits';
 import { commands } from './commands';
+import { recentCommands, rememberCommand } from './recent';
 
 function score(title: string, q: string): number {
   const t = title.toLowerCase();
@@ -21,6 +22,11 @@ export function Palette() {
   const list = useRef<HTMLDivElement>(null);
   const hits = useMemo(() => {
     const query = q.trim().toLowerCase();
+    // nothing typed: the commands used last come first
+    if (!query) {
+      const recent = recentCommands().flatMap((id) => all.find((c) => c.id === id) ?? []);
+      return [...recent.map((c) => ({ ...c, group: 'Recent' })), ...all.filter((c) => !recent.includes(c))];
+    }
     return all
       .map((c) => ({ c, s: Math.max(score(c.title, query), score(c.group, query) / 2) }))
       .filter((x) => x.s > 0)
@@ -37,6 +43,7 @@ export function Palette() {
   const run = (i: number) => {
     const c = hits[i];
     cmd.togglePalette(false);
+    if (c) rememberCommand(c.id);
     c?.run();
   };
 

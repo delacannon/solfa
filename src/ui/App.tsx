@@ -1,13 +1,15 @@
-import { BookOpen, Circle, Command, Piano, Repeat, Minus, Play as PlayIcon, Plus, Redo2, Square, Undo2 } from 'lucide-react';
-import { useLayoutEffect, useRef, useState } from 'react';
+import { BookOpen, Check, Circle, Command, Piano, Repeat, Minus, Play as PlayIcon, Plus, Redo2, Speaker, Square, Undo2, Video } from 'lucide-react';
+import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { barAt, barMap, tempoAtBar } from '../model/time';
 import { WHOLE, type Mode } from '../model/types';
 import { activeFlow, activeLayout, cmd, useStore } from '../store';
 import { Editable, Kbd, Tool, durName } from './bits';
 import { useKeyboard } from './keyboard';
+import { KeyboardTip } from './KeyboardTip';
 import { Palette } from './Palette';
 import { EngraveInspector, PrintInspector, WriteInspector, WriteRail } from './panels';
 import { Play } from './Play';
+import { recentViews, rememberView } from './recent';
 import { ScoreView } from './ScoreView';
 import { Setup } from './Setup';
 
@@ -81,7 +83,6 @@ function Transport() {
 
 function TopBar() {
   const project = useStore((s) => s.project);
-  const layout = useStore((s) => activeLayout(s));
   const flow = useStore((s) => activeFlow(s));
   const canUndo = useStore((s) => s.past.length > 0);
   const canRedo = useStore((s) => s.future.length > 0);
@@ -108,13 +109,7 @@ function TopBar() {
             ))}
           </select>
         )}
-        <select className="select" aria-label="Layout" value={layout.id} onChange={(e) => cmd.setLayout(e.target.value)}>
-          {project.layouts.map((l) => (
-            <option key={l.id} value={l.id}>
-              {l.name}
-            </option>
-          ))}
-        </select>
+        <LayoutPicker />
         <div className="top-tools">
           <Tool tip="Undo" keys="Ctrl Z" side="bottom" disabled={!canUndo} onClick={cmd.undo}>
             <Undo2 size={16} />
@@ -149,6 +144,8 @@ function StatusBar() {
   const pendingGrace = useStore((s) => s.pendingGrace.length);
   const midi = useStore((s) => s.midi);
   const recording = useStore((s) => s.recording);
+  const mt32 = useStore((s) => s.mt32);
+  const filming = useStore((s) => s.filming);
 
   let hint: React.ReactNode;
   if (recording)
@@ -206,6 +203,23 @@ function StatusBar() {
           title={midi?.length ? `MIDI keyboard: ${midi.join(', ')} — play in note input to enter notes, Shift R to record` : 'Connect a MIDI keyboard'}
         >
           <Piano size={13} /> {midi?.length ? midi[0] : 'MIDI'}
+        </button>
+        <button
+          className={`view-toggle midi-chip ${mt32 === 'on' ? 'on' : ''}`}
+          aria-pressed={mt32 === 'on'}
+          disabled={mt32 === 'loading'}
+          onClick={() => void cmd.toggleMt32()}
+          title={mt32 === 'on' ? 'Playback uses the Roland MT-32 emulator — click for the built-in sounds' : 'Play with the Roland MT-32 emulator instead of the built-in sounds (asks for the MT-32 ROM files once)'}
+        >
+          <Speaker size={13} /> {mt32 === 'loading' ? 'MT-32…' : 'MT-32'}
+        </button>
+        <button
+          className={`view-toggle midi-chip ${filming ? 'on filming' : ''}`}
+          aria-pressed={filming}
+          onClick={() => void cmd.toggleVideo()}
+          title={filming ? 'Stop and save the video' : 'Record a video with sound of the playback — choose this tab when the browser asks'}
+        >
+          <Video size={13} /> {filming ? 'Stop & save' : 'Video'}
         </button>
         {mode === 'write' && (
           <span className="status-armed">
@@ -266,9 +280,109 @@ export function App() {
       </main>
       <StatusBar />
       {palette && <Palette />}
+      <KeyboardTip />
       <div className={`toast ${toast ? 'show' : ''}`} role="status">
         {toast}
       </div>
+    </div>
+  );
+}
+
+/** Which layout is on screen, and which players it shows: tick several to see just those parts together. */
+function LayoutPicker() {
+  const project = useStore((s) => s.project);
+  const layout = useStore((s) => activeLayout(s));
+  const [open, setOpen] = useState(false);
+  const box = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (!open) return;
+    const away = (e: PointerEvent) => !box.current?.contains(e.target as Node) && setOpen(false);
+    const esc = (e: KeyboardEvent) => e.key === 'Escape' && setOpen(false);
+    window.addEventListener('pointerdown', away);
+    window.addEventListener('keydown', esc);
+    return () => {
+      window.removeEventListener('pointerdown', away);
+      window.removeEventListener('keydown', esc);
+    };
+  }, [open]);
+  // the view on screen when the menu closes joins the recent ones
+  const key = layout.playerIds.join();
+  useEffect(() => {
+    if (!open) rememberView(key.split(','));
+  }, [open, key]);
+  const shown = new Set(layout.playerIds);
+  // a mix of players is named by who is in it
+  const mixed = layout.kind === 'custom' && layout.playerIds.length < project.players.length;
+  // the mix the checkboxes edit is shown by its ticks, not as an entry of its own
+  const whole = project.layouts.filter((l) => l.kind !== 'part' && !(l.kind === 'custom' && l.name === 'Selection'));
+  const nameOf = (id: string) => project.players.find((p) => p.id === id)?.name ?? '';
+  // recent mixes of this project's players (single parts and the full score are one click away already)
+  const label = mixed ? layout.playerIds.map(nameOf).join(' + ') : layout.name;
+  const recent = recentViews()
+    .filter((ids) => ids.length > 1 && ids.length < project.players.length && ids.every(nameOf) && ids.join() !== key)
+    .slice(0, 5);
+  return (
+    <div className="layout-picker" ref={box}>
+      <button className="select" aria-label="Layout" aria-haspopup="true" aria-expanded={open} title={label} onClick={() => setOpen(!open)}>
+        {label}
+      </button>
+      {open && (
+        <div className="layout-menu">
+          {whole.map((l) => (
+            <button
+              key={l.id}
+              className={l.id === layout.id ? 'on' : ''}
+              onClick={() => {
+                cmd.setLayout(l.id);
+                setOpen(false);
+              }}
+            >
+              {l.name}
+            </button>
+          ))}
+          {recent.length > 0 && <h4>Recent views</h4>}
+          {recent.map((ids) => (
+            <button
+              key={ids.join()}
+              title={ids.map(nameOf).join(' + ')}
+              onClick={() => {
+                cmd.showPlayers(ids);
+                setOpen(false);
+              }}
+            >
+              {ids.map(nameOf).join(' + ')}
+            </button>
+          ))}
+          <h4>Show</h4>
+          {project.players.map((p) => {
+            const part = project.layouts.find((l) => l.kind === 'part' && l.playerIds[0] === p.id);
+            return (
+              <div className="layout-row" key={p.id}>
+                <button
+                  className={`tick${shown.has(p.id) ? ' on' : ''}`}
+                  role="checkbox"
+                  aria-checked={shown.has(p.id)}
+                  aria-label={`Show ${p.name}`}
+                  title="Show or hide this instrument"
+                  onClick={() => cmd.togglePlayerShown(p.id)}
+                >
+                  {shown.has(p.id) && <Check size={12} strokeWidth={3} />}
+                </button>
+                <button
+                  className={part?.id === layout.id ? 'on' : ''}
+                  title="Show only this instrument (its part)"
+                  onClick={() => {
+                    if (part) cmd.setLayout(part.id);
+                    setOpen(false);
+                  }}
+                >
+                  {p.name}
+                </button>
+              </div>
+            );
+          })}
+        </div>
+      )}
     </div>
   );
 }
