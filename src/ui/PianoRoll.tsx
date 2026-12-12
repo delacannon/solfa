@@ -158,11 +158,15 @@ export function PianoRoll() {
         const x = xOf(m);
         g.fillStyle = down.has(m) ? COLORS[down.get(m)!] : '#f6f0e2';
         g.fillRect(x + 0.5, top, kw - 1, kh);
-        if (m % 12 === 0) {
-          g.fillStyle = 'rgba(0,0,0,0.55)';
-          g.font = `${Math.min(11, kw * 0.55)}px system-ui, sans-serif`;
+        // every key says its note; C also says its octave. Keys too thin for a letter keep only the Cs.
+        const isC = m % 12 === 0;
+        if (isC || kw >= 11) {
+          const wide = kw >= 20;
+          g.fillStyle = down.has(m) ? 'rgba(0,0,0,0.85)' : isC ? 'rgba(0,0,0,0.7)' : 'rgba(0,0,0,0.45)';
+          g.font = `${isC || down.has(m) ? 600 : 500} ${Math.min(13, Math.max(8, kw * 0.55))}px system-ui, sans-serif`;
           g.textAlign = 'center';
-          g.fillText(`C${m / 12 - 1}`, x + kw / 2, H - 7);
+          const name = NAMES[((m % 12) + 12) % 12];
+          g.fillText(isC && (wide || kw < 11) ? `C${m / 12 - 1}` : name, x + kw / 2, H - 7);
           g.textAlign = 'left';
         }
       }
@@ -173,6 +177,13 @@ export function PianoRoll() {
         if (down.has(m)) {
           g.strokeStyle = '#17130f';
           g.strokeRect(xOf(m) + 0.5, top + 0.5, bw - 1, kh * 0.62 - 1);
+        }
+        if (bw >= 15) {
+          g.fillStyle = down.has(m) ? 'rgba(0,0,0,0.85)' : 'rgba(255,255,255,0.6)';
+          g.font = `500 ${Math.min(11, bw * 0.5)}px system-ui, sans-serif`;
+          g.textAlign = 'center';
+          g.fillText(NAMES[((m % 12) + 12) % 12], xOf(m) + bw / 2, top + kh * 0.62 - 6);
+          g.textAlign = 'left';
         }
       }
 
