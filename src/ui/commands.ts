@@ -127,6 +127,7 @@ export function commands(): Command[] {
     { id: 'file.midi', title: 'Export MIDI', group: 'File', run: file.midi },
     { id: 'file.print', title: 'Print / save as PDF', group: 'File', keys: 'Ctrl P', run: file.print },
     // the built-in score library
+    { id: 'library.menyspreu', title: 'Open Menyspreu — piano (3/4, broken chords, 16 bars)', group: 'Library', run: () => void file.library('scores/menyspreu.solfa') },
     ...KIZUATO.map((x) => ({
       id: `library.kizuato.${x.file}`,
       title: `Open 痕 Kizuato ${String(x.n).padStart(2, '0')} · ${x.title} (${x.romaji}) — ${x.kind}`,
