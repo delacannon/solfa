@@ -19,7 +19,7 @@ import { instrument, kitItemOf, kitPitch } from './model/instruments';
 import { clefCentre, diatonic, fromDiatonic, keyAlter, midiOf, nearest, spellInKey, transposeChromatic, transposeDiatonic } from './model/pitch';
 import { barAt, barLen, barMap, flowLength, tempoAtBar } from './model/time';
 import { baseClef, clefAt, plainClef, staffShift, toConcert, toWritten, writtenFifths } from './model/transpose';
-import { GRID, JUMP_TEXT, NOTE_SPANS, TPQ, VOICES, WHOLE, isPlainValue, staffKey, val, type JumpKind, type Spanner, type Artic, type Ornament, type Clef, type Flow, type LayoutOptions, type Mode, type NoteEvent, type Pitch, type Player, type Project, type Track, type Tuplet } from './model/types';
+import { GRID, JUMP_TEXT, NOTE_SPANS, TPQ, VOICES, WHOLE, isPlainValue, staffKey, val, type JumpKind, type Spanner, type Artic, type Ornament, type Clef, type Flow, type LayoutOptions, type Mode, type NoteEvent, type Pitch, type Player, type Project, type Sound, type Track, type Tuplet } from './model/types';
 
 export interface Caret {
   flowId: string;
@@ -79,6 +79,20 @@ interface UIState {
   mt32: 'off' | 'loading' | 'on';
   /** a video of the playback is being recorded */
   filming: boolean;
+  /** study view: the score alone, full screen, with a few controls */
+  study: boolean;
+  /** what the study view shows: the score, or falling notes over a piano */
+  studyView: 'score' | 'piano';
+  /** which hand the piano view shows (staff 1 = right, staff 2 = left of a two-staff instrument) */
+  studyHands: 'both' | 'left' | 'right';
+  /** playback speed, 1 = as written */
+  speed: number;
+  /** study: a click on every beat while playing */
+  click: boolean;
+  /** study: with one hand shown, that hand is silent so you play it yourself over the other */
+  muteHand: boolean;
+  /** study: each pass of a loop is 5% faster, up to the written tempo */
+  rampUp: boolean;
   /** live recording from a MIDI keyboard: 'count' during the count-in bar */
   recording: false | 'count' | 'on';
   toast: string | null;
@@ -189,6 +203,13 @@ export const useStore = create<State>()(
   midi: null,
   mt32: 'off',
   filming: false,
+  study: false,
+  studyView: 'score',
+  studyHands: 'both',
+  click: false,
+  muteHand: false,
+  rampUp: false,
+  speed: 1,
   recording: false,
   toast: null,
   clipboard: null,
@@ -1871,6 +1892,70 @@ export const cmd = {
       return false;
     }
   },
+  /** Study view on / off: only the score, full screen, with play, speed, piano keys and zoom at hand. */
+  toggleStudy() {
+    const on = !get().study;
+    if (get().caret) cmd.stopInput();
+    set({ study: on, palette: false });
+    if (on) void document.documentElement.requestFullscreen?.().catch(() => undefined);
+    else if (document.fullscreenElement) void document.exitFullscreen().catch(() => undefined);
+  },
+  setStudyView(studyView: 'score' | 'piano') {
+    set({ studyView });
+  },
+  setStudyHands(studyHands: 'both' | 'left' | 'right') {
+    set({ studyHands });
+  },
+  setClick(click: boolean) {
+    audio.setClick(click);
+    set({ click });
+  },
+  setMuteHand(muteHand: boolean) {
+    set({ muteHand });
+  },
+  setRampUp(rampUp: boolean) {
+    set({ rampUp });
+  },
+  /** Loop bars `from`–`to` (bar numbers as printed) in the study view; null clears the loop. */
+  setStudyLoop(range: { from: number; to: number } | null) {
+    if (get().playing) cmd.stop();
+    if (!range) return set({ loop: null });
+    const flow = activeFlow();
+    const bars = barMap(flow);
+    const index = (n: number) => Math.max(0, bars.findIndex((b) => b.number >= n));
+    const from = index(Math.min(range.from, range.to));
+    const last = bars.findIndex((b) => b.number >= Math.max(range.from, range.to));
+    set({ loop: { flowId: flow.id, from, to: last < 0 ? bars.length - 1 : Math.max(from, last) } });
+  },
+  /**
+   * Step through the piece chord by chord (study view): the playhead moves to the next or previous
+   * chord of the hands on screen and the chord sounds. Play carries on from there.
+   */
+  studyStep(dir: 1 | -1, quiet = false) {
+    if (get().playing) {
+      audio.stop();
+      set({ playing: false });
+    }
+    const s = get();
+    const { at, sound, samples } = studyChords(s);
+    const keys = [...at.keys()];
+    const cur = s.playPos;
+    const i = cur === null ? (dir > 0 ? 0 : -1) : dir > 0 ? keys.findIndex((p) => p > cur) : keys.findLastIndex((p) => p < cur);
+    if (i < 0) return false;
+    set({ playPos: keys[i] });
+    fresh.clear();
+    if (!quiet) audio.blip(at.get(keys[i])!, sound, samples, 0.6);
+    return true;
+  },
+  /** Practice speed (1 = the written tempo); a piece that is playing restarts from where it is. */
+  setSpeed(speed: number) {
+    audio.setRate(speed);
+    set({ speed });
+    const s = get();
+    if (!s.playing || s.loop) return;
+    const at = s.playPos ?? 0;
+    audio.play(heard(), heardFlow(), at, (pos) => set({ playPos: pos }), () => set({ playing: false, playPos: null }));
+  },
   /** MT-32 sound on / off. The first time, the two ROM files are asked for; they stay in this browser. */
   async toggleMt32() {
     const s = get();
@@ -1989,9 +2074,15 @@ export const cmd = {
       const bars = barMap(flow);
       const last = bars[Math.min(lp.to, bars.length - 1)];
       const from = bars[Math.min(lp.from, bars.length - 1)].start;
-      const round = () => {
+      const round = (again = false) => {
+        // speed trainer: every further pass a little faster, up to the written tempo
+        if (again && get().rampUp && get().speed < 1) {
+          const speed = Math.min(1, Math.round((get().speed + 0.05) * 100) / 100);
+          audio.setRate(speed);
+          set({ speed });
+        }
         set({ playing: true, playPos: from });
-        audio.play(heard(), activeFlow(), from, (pos) => set({ playPos: pos }), () => (get().loop === lp && get().playing ? round() : set({ playing: false, playPos: null })), last.start + last.len);
+        audio.play(heard(), heardFlow(), from, (pos) => set({ playPos: pos }), () => (get().loop === lp && get().playing ? round(true) : set({ playing: false, playPos: null })), last.start + last.len);
       };
       return round();
     }
@@ -2001,7 +2092,7 @@ export const cmd = {
     set({ playing: true, playPos: from });
     audio.play(
       heard(s),
-      flow,
+      heardFlow(s),
       from,
       (pos) => set({ playPos: pos }),
       () => set({ playing: false, playPos: null }),
@@ -2030,6 +2121,54 @@ interface Recording {
 let rec: Recording | null = null;
 const held = new Set<number>();
 let chordBuf: number[] = [];
+// leaving full screen (Esc, F11) leaves the study view with it
+if (typeof document !== 'undefined') document.addEventListener('fullscreenchange', () => !document.fullscreenElement && get().study && set({ study: false }));
+
+/** Keys pressed on the MIDI keyboard since the study playhead last moved. */
+const fresh = new Set<number>();
+
+/** Two-staff instruments have hands: the staff of the hand hidden in the study view, if any. */
+const hiddenStaff = (s: State) => (s.studyHands === 'both' ? -1 : s.studyHands === 'right' ? 1 : 0);
+
+/** The chords of the players and hands on screen in the study view, by position, with the sound to audition them. */
+function studyChords(s: State) {
+  const flow = activeFlow(s);
+  const shown = activeLayout(s).playerIds;
+  const raw = new Map<number, Set<number>>();
+  let sound: Sound = 'piano';
+  let samples: string | undefined = 'piano';
+  let first = true;
+  for (const pl of s.project.players) {
+    if (!shown.includes(pl.id)) continue;
+    const ins = instrument(pl.instrumentId);
+    if (ins.perc !== undefined || ins.kit) continue;
+    if (first) ((sound = ins.sound), (samples = ins.samples), (first = false));
+    ins.staves.forEach((_, si) => {
+      if (ins.staves.length === 2 && si === hiddenStaff(s)) return;
+      for (const ev of flow.tracks[`${pl.id}:${si}`]?.events ?? []) {
+        const set = raw.get(ev.pos) ?? new Set<number>();
+        ev.pitches.forEach((p) => set.add(midiOf(p)));
+        raw.set(ev.pos, set);
+      }
+    });
+  }
+  const at = new Map([...raw.entries()].sort((a, b) => a[0] - b[0]).map(([pos, ms]): [number, number[]] => [pos, [...ms]]));
+  return { at, sound, samples };
+}
+
+/** The flow as it is heard: in the study view the hand you practise can be silent. */
+function heardFlow(s: State = get()): Flow {
+  const flow = activeFlow(s);
+  if (!s.study || !s.muteHand || s.studyHands === 'both') return flow;
+  const mine = s.studyHands === 'right' ? 0 : 1;
+  const tracks = { ...flow.tracks };
+  for (const pl of s.project.players) {
+    const key = `${pl.id}:${mine}`;
+    if (instrument(pl.instrumentId).staves.length === 2 && tracks[key]) tracks[key] = { ...tracks[key], events: [] };
+  }
+  return { ...flow, tracks };
+}
+
 const MT32_KEY = 'solfa-mt32';
 /** Was MT-32 sound on last time? (It restarts with the first Play: audio needs a click first.) */
 export const mt32Wanted = () => typeof localStorage !== 'undefined' && localStorage.getItem(MT32_KEY) === '1';
@@ -2054,6 +2193,22 @@ const REC_GRID = val(16);
 
 function onMidiNote(on: boolean, midi: number, _velocity: number, timeMs: number) {
   const s = get();
+  // study view, not playing: the piece waits for you — play the chord under the playhead and it moves on
+  if (s.study && !s.playing && !rec) {
+    if (!on) return;
+    const { at, sound, samples } = studyChords(s);
+    audio.blip([midi], sound, samples);
+    if (s.playPos === null || !at.has(s.playPos)) {
+      if (!cmd.studyStep(1, true)) return;
+    }
+    fresh.add(midi);
+    const need = at.get(get().playPos!);
+    if (need?.every((m) => fresh.has(m)) && !cmd.studyStep(1, true)) {
+      set({ playPos: null });
+      toast('End of the piece — well played');
+    }
+    return;
+  }
   if (on) {
     const a = anchor(s);
     if (a) {

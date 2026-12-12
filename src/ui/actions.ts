@@ -15,6 +15,12 @@ export const file = {
     await file.load(await pickFile(IMPORT_ACCEPT));
   },
   /** Open a Solfa project, or import MusicXML / MuseScore. */
+  /** Open a score that ships with the app (public/scores). */
+  async library(path: string) {
+    const r = await fetch(`${import.meta.env.BASE_URL}${path}`);
+    if (!r.ok) return toast('That score could not be fetched');
+    await file.load(new File([await r.blob()], path.split('/').pop() ?? 'score.solfa'));
+  },
   async load(f: File) {
     try {
       const { project: p, notes } = await importFile(f);

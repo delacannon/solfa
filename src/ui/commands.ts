@@ -3,6 +3,7 @@ import type { Artic, Mode, Ornament } from '../model/types';
 import { ORNAMENT_LABEL } from '../model/ornaments';
 import { file } from './actions';
 import { DURS } from './bits';
+import { KIZUATO } from './library';
 
 export interface Command {
   id: string;
@@ -110,6 +111,7 @@ export function commands(): Command[] {
     { id: 'view.keyboards', title: 'Piano keys under the staff: show / hide (this layout)', group: 'View', run: () => cmd.setOpt({ keyboards: !activeLayout().opts.keyboards || undefined }) },
     { id: 'view.transposed', title: 'Concert pitch / transposed pitch (this layout)', group: 'View', run: () => cmd.setOpt({ transposed: !activeLayout().opts.transposed }) },
     { id: 'midi.connect', title: 'Connect MIDI keyboard', group: 'Write', run: () => void cmd.connectMidi() },
+    { id: 'view.study', title: 'Study view: the score alone, full screen (Esc leaves)', group: 'View', run: () => cmd.toggleStudy() },
     { id: 'audio.mt32', title: 'MT-32 sound: on / off (Roland MT-32 emulator instead of the built-in sounds)', group: 'Playback', run: () => void cmd.toggleMt32() },
     { id: 'audio.video', title: 'Record a video with sound of the playback (start / stop and save)', group: 'Playback', run: () => void cmd.toggleVideo() },
     { id: 'midi.record', title: 'Record from MIDI keyboard (live playing → notation)', group: 'Write', keys: 'Shift R', run: () => void cmd.toggleRecord() },
@@ -124,6 +126,13 @@ export function commands(): Command[] {
     { id: 'file.xml', title: 'Export MusicXML', group: 'File', run: file.musicXml },
     { id: 'file.midi', title: 'Export MIDI', group: 'File', run: file.midi },
     { id: 'file.print', title: 'Print / save as PDF', group: 'File', keys: 'Ctrl P', run: file.print },
+    // the built-in score library
+    ...KIZUATO.map((x) => ({
+      id: `library.kizuato.${x.file}`,
+      title: `Open 痕 Kizuato ${String(x.n).padStart(2, '0')} · ${x.title} (${x.romaji}) — ${x.kind}`,
+      group: 'Library',
+      run: () => void file.library(`scores/kizuato/${x.file}`),
+    })),
   ];
 }
 

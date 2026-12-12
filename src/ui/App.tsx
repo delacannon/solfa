@@ -1,4 +1,4 @@
-import { BookOpen, Check, Circle, Command, Piano, Repeat, Minus, Play as PlayIcon, Plus, Redo2, Speaker, Square, Undo2, Video } from 'lucide-react';
+import { BookOpen, Check, ChevronLeft, ChevronRight, Timer, VolumeX, GraduationCap, Music, SkipBack, X, Circle, Command, Piano, Repeat, Minus, Play as PlayIcon, Plus, Redo2, Speaker, Square, Undo2, Video } from 'lucide-react';
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { barAt, barMap, tempoAtBar } from '../model/time';
 import { WHOLE, type Mode } from '../model/types';
@@ -8,6 +8,7 @@ import { useKeyboard } from './keyboard';
 import { KeyboardTip } from './KeyboardTip';
 import { Palette } from './Palette';
 import { EngraveInspector, PrintInspector, WriteInspector, WriteRail } from './panels';
+import { PianoRoll } from './PianoRoll';
 import { Play } from './Play';
 import { recentViews, rememberView } from './recent';
 import { ScoreView } from './ScoreView';
@@ -158,7 +159,8 @@ function StatusBar() {
     hint = (
       <>
         <b className="live-dot" /> Note input{insert ? ' · INSERT' : ''}
-        {repitch ? ' · RE-PITCH' : ''} — <Kbd>A–G</Kbd> pitch · <Kbd>1–8</Kbd> value · <Kbd>,</Kbd> rest · <Kbd>I</Kbd> insert · <Kbd>L</Kbd> re-pitch · <Kbd>T</Kbd> tie · <Kbd>;</Kbd> tuplet · <Kbd>/</Kbd> grace · <Kbd>V</Kbd> voice · <Kbd>Esc</Kbd> done
+        {repitch ? ' · RE-PITCH' : ''} — <Kbd>A–G</Kbd> pitch · <Kbd>1–8</Kbd> value · <Kbd>,</Kbd> rest · <Kbd>I</Kbd> insert · <Kbd>L</Kbd> re-pitch · <Kbd>T</Kbd> tie · <Kbd>;</Kbd> tuplet ·{' '}
+        <Kbd>/</Kbd> grace · <Kbd>V</Kbd> voice · <Kbd>Esc</Kbd> done
       </>
     );
   else if (mode === 'write' && sel)
@@ -204,12 +206,19 @@ function StatusBar() {
         >
           <Piano size={13} /> {midi?.length ? midi[0] : 'MIDI'}
         </button>
+        <button className="view-toggle midi-chip" onClick={() => cmd.toggleStudy()} title="Study view: the score alone, full screen, with play, speed, piano keys and zoom">
+          <GraduationCap size={13} /> Study
+        </button>
         <button
           className={`view-toggle midi-chip ${mt32 === 'on' ? 'on' : ''}`}
           aria-pressed={mt32 === 'on'}
           disabled={mt32 === 'loading'}
           onClick={() => void cmd.toggleMt32()}
-          title={mt32 === 'on' ? 'Playback uses the Roland MT-32 emulator — click for the built-in sounds' : 'Play with the Roland MT-32 emulator instead of the built-in sounds (asks for the MT-32 ROM files once)'}
+          title={
+            mt32 === 'on'
+              ? 'Playback uses the Roland MT-32 emulator — click for the built-in sounds'
+              : 'Play with the Roland MT-32 emulator instead of the built-in sounds (asks for the MT-32 ROM files once)'
+          }
         >
           <Speaker size={13} /> {mt32 === 'loading' ? 'MT-32…' : 'MT-32'}
         </button>
@@ -262,6 +271,21 @@ export function App() {
   const mode = useStore((s) => s.mode);
   const palette = useStore((s) => s.palette);
   const toast = useStore((s) => s.toast);
+  const study = useStore((s) => s.study);
+  const studyView = useStore((s) => s.studyView);
+  if (study)
+    return (
+      <div className="app study">
+        <StudyBar />
+        <StudyTools />
+        <main className="main">{studyView === 'piano' ? <PianoRoll /> : <ScoreView interactive={false} guides={false} />}</main>
+        {palette && <Palette />}
+        <KeyboardTip />
+        <div className={`toast ${toast ? 'show' : ''}`} role="status">
+          {toast}
+        </div>
+      </div>
+    );
   return (
     <div className={`app mode-${mode}`}>
       <TopBar />
@@ -285,6 +309,148 @@ export function App() {
         {toast}
       </div>
     </div>
+  );
+}
+
+/** Practice aids of the study view: loop a passage, click, play one hand yourself, step chord by chord. */
+function StudyTools() {
+  const flow = useStore((s) => activeFlow(s));
+  const loop = useStore((s) => s.loop);
+  const rampUp = useStore((s) => s.rampUp);
+  const click = useStore((s) => s.click);
+  const muteHand = useStore((s) => s.muteHand);
+  const hands = useStore((s) => s.studyHands);
+  const speed = useStore((s) => s.speed);
+  const midi = useStore((s) => s.midi);
+  const bars = barMap(flow);
+  const here = loop?.flowId === flow.id ? loop : null;
+  const [from, setFrom] = useState(here ? bars[here.from].number : bars[0].number || 1);
+  const [to, setTo] = useState(here ? bars[here.to].number : Math.min(bars[bars.length - 1].number, (bars[0].number || 1) + 3));
+  const last = bars[bars.length - 1].number;
+  const range = (a: number, b: number) => {
+    setFrom(a);
+    setTo(b);
+    if (here) cmd.setStudyLoop({ from: a, to: b });
+  };
+  const num = (v: string, fallback: number) => Math.max(0, Math.min(last, Math.round(+v) || fallback));
+  return (
+    <div className="study-tools">
+      <span className="study-tool">
+        <button className={`study-btn ${here ? 'on' : ''}`} aria-pressed={!!here} onClick={() => cmd.setStudyLoop(here ? null : { from, to })} title="Repeat a passage round and round until it sits">
+          <Repeat size={14} /> Loop bars
+        </button>
+        <input type="number" aria-label="Loop from bar" min={0} max={last} value={from} onChange={(e) => range(num(e.target.value, from), to)} />
+        <span>–</span>
+        <input type="number" aria-label="Loop to bar" min={0} max={last} value={to} onChange={(e) => range(from, num(e.target.value, to))} />
+        <button className={`study-btn ${rampUp ? 'on' : ''}`} aria-pressed={rampUp} disabled={!here} onClick={() => cmd.setRampUp(!rampUp)} title="Speed trainer: start slow, every pass of the loop is 5% faster until the written tempo">
+          +5% each pass{rampUp ? ` · now ${Math.round(speed * 100)}%` : ''}
+        </button>
+      </span>
+      <button className={`study-btn ${click ? 'on' : ''}`} aria-pressed={click} onClick={() => cmd.setClick(!click)} title="A click on every beat while it plays">
+        <Timer size={14} /> Metronome
+      </button>
+      <button
+        className={`study-btn ${muteHand && hands !== 'both' ? 'on' : ''}`}
+        aria-pressed={muteHand}
+        disabled={hands === 'both'}
+        onClick={() => cmd.setMuteHand(!muteHand)}
+        title={hands === 'both' ? 'Show one hand (Piano view → Left / Right) to play it yourself over the other' : `The ${hands} hand is silent: play it yourself while the other hand plays`}
+      >
+        <VolumeX size={14} /> Mute my hand
+      </button>
+      <span className="study-tool">
+        <button className="study-btn" aria-label="Previous chord" title="Previous chord (←)" onClick={() => void cmd.studyStep(-1)}>
+          <ChevronLeft size={15} />
+        </button>
+        <span className="study-hint">Step</span>
+        <button className="study-btn" aria-label="Next chord" title="Next chord (→)" onClick={() => void cmd.studyStep(1)}>
+          <ChevronRight size={15} />
+        </button>
+        <span className="study-hint">{midi?.length ? 'or play it: the piece waits for the right notes' : '← → keys · with a MIDI keyboard the piece waits for you'}</span>
+      </span>
+    </div>
+  );
+}
+
+const SPEEDS = [0.5, 0.75, 1];
+
+/** The few controls of the study view, floating over the score. */
+function StudyBar() {
+  const playing = useStore((s) => s.playing);
+  const playPos = useStore((s) => s.playPos);
+  const speed = useStore((s) => s.speed);
+  const zoom = useStore((s) => s.zoom);
+  const spread = useStore((s) => s.spread);
+  const mt32 = useStore((s) => s.mt32);
+  const title = useStore((s) => s.project.title);
+  const keyboards = useStore((s) => !!activeLayout(s).opts.keyboards);
+  const view = useStore((s) => s.studyView);
+  const hands = useStore((s) => s.studyHands);
+  const flow = useStore((s) => activeFlow(s));
+  const b = barAt(barMap(flow), playPos ?? 0);
+  return (
+    <header className="study-bar">
+      <span className="study-title">{title}</span>
+      <button className="study-btn" aria-label="Play from the start" title="Play from the start" onClick={() => (cmd.stop(), cmd.togglePlay(true))}>
+        <SkipBack size={14} fill="currentColor" />
+      </button>
+      <button className="play-btn" aria-label={playing ? 'Stop' : 'Play'} onClick={() => cmd.togglePlay()} title="Space">
+        {playing ? <Square size={13} fill="currentColor" /> : <PlayIcon size={14} fill="currentColor" />}
+      </button>
+      <span className="study-pos">bar {b.number}</span>
+      <span className="study-group" role="group" aria-label="Speed">
+        {SPEEDS.map((x) => (
+          <button key={x} className={speed === x ? 'on' : ''} aria-pressed={speed === x} onClick={() => cmd.setSpeed(x)} title={x === 1 ? 'The written tempo' : `Practice at ${x * 100}% of the tempo`}>
+            {x * 100}%
+          </button>
+        ))}
+      </span>
+      <span className="study-group" role="group" aria-label="View">
+        <button className={view === 'score' ? 'on' : ''} aria-pressed={view === 'score'} onClick={() => cmd.setStudyView('score')} title="The score">
+          <Music size={14} /> Score
+        </button>
+        <button className={view === 'piano' ? 'on' : ''} aria-pressed={view === 'piano'} onClick={() => cmd.setStudyView('piano')} title="Falling notes over a piano: see which keys are pressed">
+          <Piano size={14} /> Piano
+        </button>
+      </span>
+      <LayoutPicker />
+      {view === 'piano' && (
+        <span className="study-group" role="group" aria-label="Hands">
+          {(['left', 'both', 'right'] as const).map((h) => (
+            <button key={h} className={hands === h ? 'on' : ''} aria-pressed={hands === h} onClick={() => cmd.setStudyHands(h)} title={h === 'both' ? 'Show both hands' : `Show only the ${h} hand`}>
+              {h === 'both' ? 'Both' : h === 'left' ? 'Left' : 'Right'}
+            </button>
+          ))}
+        </span>
+      )}
+      {view === 'score' && (
+        <>
+          <button className={`study-btn ${keyboards ? 'on' : ''}`} aria-pressed={keyboards} onClick={() => cmd.setOpt({ keyboards: !keyboards })} title="Piano keys under the staff">
+            <Piano size={14} /> Keys
+          </button>
+          <button className={`study-btn ${mt32 === 'on' ? 'on' : ''}`} aria-pressed={mt32 === 'on'} disabled={mt32 === 'loading'} onClick={() => void cmd.toggleMt32()} title="MT-32 sound">
+            <Speaker size={14} /> MT-32
+          </button>
+          <button className={`study-btn ${spread ? 'on' : ''}`} aria-pressed={spread} onClick={cmd.toggleSpread} title="Pages side by side">
+            <BookOpen size={14} />
+          </button>
+          <span className="study-group" role="group" aria-label="Zoom">
+            <button aria-label="Zoom out" onClick={() => cmd.setZoom(zoom / 1.15)}>
+              <Minus size={13} />
+            </button>
+            <button onClick={() => cmd.setZoom(1)} title="Reset zoom">
+              {Math.round(zoom * 100)}%
+            </button>
+            <button aria-label="Zoom in" onClick={() => cmd.setZoom(zoom * 1.15)}>
+              <Plus size={13} />
+            </button>
+          </span>
+        </>
+      )}
+      <button className="study-btn" aria-label="Leave the study view" title="Leave (Esc)" onClick={() => cmd.toggleStudy()}>
+        <X size={15} />
+      </button>
+    </header>
   );
 }
 

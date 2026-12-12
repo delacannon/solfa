@@ -20,11 +20,17 @@ function onKey(e: KeyboardEvent) {
 
   if (mod && k.toLowerCase() === 'k') return done(), cmd.togglePalette();
   // Esc always leaves note input, even with focus parked on a button or field
+  if (k === 'Escape' && s.study && !s.palette) {
+    e.preventDefault();
+    return cmd.toggleStudy();
+  }
   if (k === 'Escape' && s.caret && !s.palette && !s.popover && !s.recording) {
     if (typing) (el as HTMLElement).blur();
     return cmd.stopInput();
   }
   if (typing || s.palette) return;
+  // study view: step through the piece chord by chord
+  if (s.study && !mod && (k === 'ArrowRight' || k === 'ArrowLeft')) return done(), void cmd.studyStep(k === 'ArrowRight' ? 1 : -1);
 
   if (mod) {
     if (/^[1-5]$/.test(k) && !e.altKey) return done(), cmd.setMode(MODES[+k - 1]);

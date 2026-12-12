@@ -2,7 +2,7 @@ import { drumKey, instrument } from '../model/instruments';
 import { keyAlter, midiOf } from '../model/pitch';
 import { VEL, levelAt, pedalUntil, techniqueAt, trillAt } from '../model/expression';
 import { barAt, barMap, flowLength, playOrder, posAtSeconds, secondsAt } from '../model/time';
-import { val, type Flow, type Pitch, type Project, type Sound } from '../model/types';
+import { WHOLE, val, type Flow, type Pitch, type Project, type Sound } from '../model/types';
 import { tremStrokes } from '../model/ornaments';
 import { SAMPLE_SETS, sampleMidi } from './samples';
 import { connectMt32, disconnectMt32, mt32Note, mt32On, mt32Silence, type Roms } from './mt32';
@@ -261,6 +261,26 @@ export function metronome(beatSec: number, beatsPerBar: number, countIn: number)
   return { t0: performance.now() + (first + countIn * beatSec - a.currentTime) * 1000, stop: () => clearInterval(timer) };
 }
 
+/** Playback speed: 1 = the written tempo, 0.5 = half as fast. Takes effect at the next Play. */
+let rate = 1;
+export const setRate = (r: number) => void (rate = Math.max(0.25, Math.min(2, r)));
+
+/** A click on every beat of the playback (study view). Takes effect at the next Play. */
+let click = false;
+export const setClick = (on: boolean) => void (click = on);
+
+function clickAt(when: number, strong: boolean) {
+  const a = audio();
+  const osc = a.createOscillator();
+  const g = a.createGain();
+  osc.frequency.value = strong ? 1760 : 1175;
+  g.gain.setValueAtTime(strong ? 0.3 : 0.16, when);
+  g.gain.exponentialRampToValueAtTime(0.001, when + 0.05);
+  osc.connect(g).connect(master);
+  osc.start(when);
+  osc.stop(when + 0.06);
+}
+
 let session = 0;
 let pump = 0;
 /** Seconds of music kept scheduled ahead of the playhead (background-tab timers fire once a second). */
@@ -298,6 +318,8 @@ function start(project: Project, flow: Flow, fromPos: number, onPos: (pos: numbe
   const a = audio();
   const bars = barMap(flow);
   const total = Math.min(flowLength(bars), toPos ?? Infinity);
+  // practice speed: every time in the piece is stretched by it
+  const sec = (pos: number) => secondsAt(flow, bars, pos) / rate;
   const t0 = a.currentTime + 0.08;
   // the stretches of music to play, in order: one for a loop range, otherwise the flow with its repeats taken
   let order = toPos === undefined ? playOrder(flow, bars) : [{ from: fromPos, to: total }];
@@ -305,7 +327,7 @@ function start(project: Project, flow: Flow, fromPos: number, onPos: (pos: numbe
   order = first < 0 ? [{ from: fromPos, to: total }] : [{ from: fromPos, to: order[first].to }, ...order.slice(first + 1)];
   let clock = 0;
   const segs = order.map((seg) => {
-    const out = { ...seg, at: clock, sec: secondsAt(flow, bars, seg.to) - secondsAt(flow, bars, seg.from) };
+    const out = { ...seg, at: clock, sec: sec(seg.to) - sec(seg.from) };
     clock += out.sec;
     return out;
   });
@@ -331,7 +353,7 @@ function start(project: Project, flow: Flow, fromPos: number, onPos: (pos: numbe
         const s = Math.max(ev.pos, seg.from);
         // dynamics shaped by hairpins
         let vel = levelAt(tr, ev.pos);
-        let len = secondsAt(flow, bars, Math.min(ev.pos + ev.dur, seg.to)) - secondsAt(flow, bars, s);
+        let len = sec(Math.min(ev.pos + ev.dur, seg.to)) - sec(s);
         const ar = ev.artics ?? [];
         if (ar.includes('staccato')) len *= 0.45;
         else if (ar.includes('marcato')) len *= 0.8;
@@ -343,10 +365,10 @@ function start(project: Project, flow: Flow, fromPos: number, onPos: (pos: numbe
         const tech = techniqueAt(tr, ev.pos);
         if (tech === 'pizz.' || tech === 'mute') len = Math.min(len, 0.22);
         else if (tech === 'con sord.' || tech === 'sul tasto') vel *= 0.78;
-        const when = t0 + seg.at + secondsAt(flow, bars, s) - secondsAt(flow, bars, seg.from);
+        const when = t0 + seg.at + sec(s) - sec(seg.from);
         // the sustain pedal holds the sound until it lifts
         const lift = pedalUntil(tr, s);
-        if (lift !== undefined) len = Math.max(len, secondsAt(flow, bars, Math.min(lift, seg.to)) - secondsAt(flow, bars, s));
+        if (lift !== undefined) len = Math.max(len, sec(Math.min(lift, seg.to)) - sec(s));
         if (trillAt(tr, ev.pos, ev.voice ?? 0) && len > 0.15) {
           // a trill: the note and the next one up in the key, alternating quickly
           const fifths = barAt(bars, ev.pos).fifths;
@@ -406,6 +428,19 @@ function start(project: Project, flow: Flow, fromPos: number, onPos: (pos: numbe
     });
   }
 
+  if (click)
+    for (const seg of segs)
+      for (const b of bars) {
+        const beat = WHOLE / b.meter.den;
+        // a pickup bar holds only its last beats
+        for (let pos = b.start + b.len - beat, i = 0; pos >= b.start - 1; pos -= beat, i++) {
+          if (pos < seg.from || pos >= seg.to) continue;
+          const when = t0 + seg.at + sec(pos) - sec(seg.from);
+          const strong = pos <= b.start && !b.lead;
+          queue.push({ t: when, run: () => clickAt(when, strong) });
+        }
+      }
+
   queue.sort((x, y) => x.t - y.t);
   let next = 0;
   const feed = () => {
@@ -424,7 +459,7 @@ function start(project: Project, flow: Flow, fromPos: number, onPos: (pos: numbe
     }
     const now = Math.max(0, el);
     const seg = segs.find((x) => now < x.at + x.sec) ?? segs[segs.length - 1];
-    onPos(Math.min(seg.to, posAtSeconds(flow, bars, now - seg.at + secondsAt(flow, bars, seg.from))));
+    onPos(Math.min(seg.to, posAtSeconds(flow, bars, (now - seg.at + sec(seg.from)) * rate)));
     raf = requestAnimationFrame(tick);
   };
   raf = requestAnimationFrame(tick);
