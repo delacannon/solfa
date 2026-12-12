@@ -1,0 +1,23 @@
+{
+  "name": "Solfa — music notation",
+  "short_name": "Solfa",
+  "description": "Free, open-source music notation editor: write, engrave, play back and print scores.",
+  "lang": "en",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "display_override": ["window-controls-overlay", "standalone"],
+  "orientation": "any",
+  "background_color": "#100e0b",
+  "theme_color": "#14110d",
+  "categories": ["music", "productivity", "education"],
+  "icons": [
+    { "src": "icons/icon-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any" },
+    { "src": "icons/icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any" },
+    { "src": "icons/maskable-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" },
+    { "src": "favicon.svg", "sizes": "any", "type": "image/svg+xml", "purpose": "any" }
+  ],
+  "file_handlers": [
+    { "action": "./", "accept": { "application/json": [".solfa"], "application/vnd.recordare.musicxml+xml": [".musicxml"], "audio/midi": [".mid", ".midi"] } }
+  ]
+}

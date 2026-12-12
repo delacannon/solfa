@@ -1,9 +1,10 @@
-import { BookOpen, Check, ChevronLeft, ChevronRight, Timer, VolumeX, GraduationCap, Music, PanelRight, SkipBack, X, Circle, Command, Piano, Repeat, Minus, Play as PlayIcon, Plus, Redo2, Speaker, Square, Undo2, Video } from 'lucide-react';
+import { BookOpen, Check, Download, ChevronLeft, ChevronRight, Timer, VolumeX, GraduationCap, Music, PanelRight, SkipBack, X, Circle, Command, Piano, Repeat, Minus, Play as PlayIcon, Plus, Redo2, Speaker, Square, Undo2, Video } from 'lucide-react';
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { barAt, barMap, tempoAtBar } from '../model/time';
 import { WHOLE, type Mode } from '../model/types';
 import { activeFlow, activeLayout, cmd, useStore } from '../store';
 import { Editable, Kbd, Tool, durName } from './bits';
+import { install, useCanInstall } from './install';
 import { useKeyboard } from './keyboard';
 import { KeyboardTip } from './KeyboardTip';
 import { Palette } from './Palette';
@@ -96,8 +97,9 @@ function TopBar({ panel, onPanel }: { panel: boolean; onPanel?: () => void }) {
     <header className="topbar">
       <div className="brand">
         <svg className="logo" width="26" height="26" viewBox="0 0 32 32" aria-hidden>
-          <ellipse cx="13" cy="22" rx="6.4" ry="4.6" transform="rotate(-22 13 22)" />
-          <rect x="18" y="4" width="1.9" height="17" />
+          <ellipse cx="12.6" cy="22.4" rx="6.4" ry="4.6" transform="rotate(-22 12.6 22.4)" />
+          <rect x="17.5" y="3.5" width="1.9" height="18" rx="0.4" />
+          <path d="M19.4 3.5c0.5 5.6 8.2 6.6 6.9 14.6c-0.8-4.2-3.9-5.9-6.9-6.5z" />
         </svg>
         <span className="wordmark">Solfa</span>
         <span className="brand-sep" />
@@ -157,6 +159,7 @@ function StatusBar() {
   const recording = useStore((s) => s.recording);
   const mt32 = useStore((s) => s.mt32);
   const filming = useStore((s) => s.filming);
+  const canInstall = useCanInstall();
 
   let hint: React.ReactNode;
   if (recording)
@@ -267,6 +270,11 @@ function StatusBar() {
               <Plus size={13} />
             </button>
           </span>
+        )}
+        {canInstall && (
+          <button className="view-toggle midi-chip install-chip" onClick={() => void install()} title="Install Solfa as an app on this device: its own window, and it opens offline">
+            <Download size={13} /> Install app
+          </button>
         )}
         <a className="status-version" href="https://github.com/delacannon/solfa/releases" target="_blank" rel="noreferrer" title="Solfa version">
           v{__APP_VERSION__}

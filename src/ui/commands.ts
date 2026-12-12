@@ -1,8 +1,9 @@
-import { activeLayout, cmd, locateSpan, useStore, type PopKind } from '../store';
+import { activeLayout, cmd, locateSpan, toast, useStore, type PopKind } from '../store';
 import type { Artic, Mode, Ornament } from '../model/types';
 import { ORNAMENT_LABEL } from '../model/ornaments';
 import { file } from './actions';
 import { DURS } from './bits';
+import { install } from './install';
 import { KIZUATO } from './library';
 
 export interface Command {
@@ -126,6 +127,12 @@ export function commands(): Command[] {
     { id: 'file.xml', title: 'Export MusicXML', group: 'File', run: file.musicXml },
     { id: 'file.midi', title: 'Export MIDI', group: 'File', run: file.midi },
     { id: 'file.print', title: 'Print / save as PDF', group: 'File', keys: 'Ctrl P', run: file.print },
+    {
+      id: 'app.install',
+      title: 'Install Solfa as an app (own window, works offline)',
+      group: 'File',
+      run: () => void install().then((ok) => !ok && toast('Use your browser\u2019s install button (address bar or menu) — or Solfa is already installed', 6000)),
+    },
     // the built-in score library
     { id: 'library.menyspreu', title: 'Open Menyspreu — piano (3/4, broken chords, 16 bars)', group: 'Library', run: () => void file.library('scores/menyspreu.solfa') },
     ...KIZUATO.map((x) => ({

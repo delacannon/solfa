@@ -1901,6 +1901,9 @@ input[type='checkbox'] {
   text-overflow: ellipsis;
   white-space: nowrap;
 }
+.install-chip {
+  color: var(--accent);
+}
 .midi-chip.on {
   color: var(--brass, #e3bb6c);
 }
