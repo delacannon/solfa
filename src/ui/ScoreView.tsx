@@ -136,13 +136,32 @@ export function ScoreView({ interactive = true, guides = false }: { interactive?
   // switching between single pages and spreads re-fits the zoom so the whole width is visible
   const firstFit = useRef(true);
   useEffect(() => {
-    if (firstFit.current) return void (firstFit.current = false);
     const w = scroller.current?.clientWidth ?? 0;
     if (!w) return;
-    const fit = spread ? (w - 96 - 24) / (2 * plan.pxW) : Math.min(1, (w - 96) / plan.pxW);
+    // the gutters around the pages shrink on small screens
+    const pad = wrap.current ? parseFloat(getComputedStyle(wrap.current).paddingLeft) * 2 : 96;
+    const fit = spread ? (w - pad - 24) / (2 * plan.pxW) : Math.min(1, (w - pad) / plan.pxW);
+    if (firstFit.current) {
+      firstFit.current = false;
+      // tablets and phones open with the page fitted to the screen, not cut off
+      if (w > 900 || spread || plan.pxW * useStore.getState().zoom <= w - pad) return;
+    }
     cmd.setZoom(Math.min(1.2, fit));
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [spread]);
+
+  // turning a phone or tablet re-fits the page to the new width
+  useEffect(() => {
+    const mq = matchMedia('(orientation: portrait)');
+    const turn = () => {
+      const w = scroller.current?.clientWidth ?? 0;
+      if (!w || w > 900 || useStore.getState().spread) return;
+      const pad = wrap.current ? parseFloat(getComputedStyle(wrap.current).paddingLeft) * 2 : 96;
+      cmd.setZoom(Math.min(1, (w - pad) / plan.pxW));
+    };
+    mq.addEventListener('change', turn);
+    return () => mq.removeEventListener('change', turn);
+  }, [plan.pxW]);
 
   // ctrl/⌘ + wheel zoom
   useEffect(() => {

@@ -5,10 +5,10 @@ import { instrument } from '../model/instruments';
 import { midiOf } from '../model/pitch';
 import { barMap, flowLength } from '../model/time';
 import { activeFlow, cmd, useStore } from '../store';
+import { useMedia } from './bits';
 
 const PX = 0.3; // px per tick
 const LANE = 132;
-const HEAD = 232;
 
 export function Play() {
   const project = useStore((s) => s.project);
@@ -20,13 +20,15 @@ export function Play() {
   const total = flowLength(bars);
   const scroller = useRef<HTMLDivElement>(null);
   const anySolo = project.players.some((p) => p.solo);
+  // phones: a slim column of names leaves room for the notes
+  const HEAD = useMedia('(max-width: 600px)') ? 124 : 232;
 
   useEffect(() => {
     const el = scroller.current;
     if (!el || playPos == null || !playing) return;
     const x = playPos * PX;
     if (x < el.scrollLeft || x > el.scrollLeft + el.clientWidth - HEAD - 80) el.scrollTo({ left: Math.max(0, x - 80), behavior: 'smooth' });
-  }, [playPos, playing]);
+  }, [playPos, playing, HEAD]);
 
   const seek = (clientX: number, el: HTMLElement) => {
     const pos = Math.max(0, Math.min(total - 1, (clientX - el.getBoundingClientRect().left) / PX));

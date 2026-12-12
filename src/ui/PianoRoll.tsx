@@ -17,6 +17,8 @@ const COLORS = ['#ff6a3d', '#4da3ff', '#58c98b', '#d9a441', '#c07bff', '#ff7fb0'
 const WINDOW = 3.2;
 const BLACK = [1, 3, 6, 8, 10];
 const NAMES = ['C', 'C♯', 'D', 'E♭', 'E', 'F', 'F♯', 'G', 'A♭', 'A', 'B♭', 'B'];
+/** narrowest white key that still reads, px: below it the keyboard scrolls sideways */
+const MIN_KEY = 15;
 const isBlack = (m: number) => BLACK.includes(((m % 12) + 12) % 12);
 
 /**
@@ -29,6 +31,7 @@ export function PianoRoll() {
   const shown = useStore((s) => activeLayout(s).playerIds);
   const hands = useStore((s) => s.studyHands);
   const canvas = useRef<HTMLCanvasElement>(null);
+  const scroller = useRef<HTMLDivElement>(null);
 
   const { falls, lo, hi, bars } = useMemo(() => {
     const bars = barMap(flow);
@@ -63,7 +66,10 @@ export function PianoRoll() {
 
   useEffect(() => {
     const cv = canvas.current;
-    if (!cv) return;
+    const box = scroller.current;
+    if (!cv || !box) return;
+    // narrow screens: the keyboard is wider than the screen, and the view follows the notes
+    let aim = -1;
     const draw = () => {
       const { playPos } = useStore.getState();
       const dpr = window.devicePixelRatio || 1;
@@ -82,7 +88,7 @@ export function PianoRoll() {
       const whites: number[] = [];
       for (let m = lo; m < hi; m++) if (!isBlack(m)) whites.push(m);
       const kw = W / whites.length;
-      const kh = Math.min(170, Math.max(90, H * 0.2));
+      const kh = Math.min(170, Math.max(H < 420 ? 60 : 90, H * 0.2));
       const top = H - kh;
       const bw = kw * 0.6;
       const xOf = (m: number) => (isBlack(m) ? (whites.indexOf(m - 1) + 1) * kw - bw / 2 : whites.indexOf(m) * kw);
@@ -112,14 +118,18 @@ export function PianoRoll() {
         g.moveTo(0, y);
         g.lineTo(W, y);
         g.stroke();
-        g.fillText(String(b.number), 6, y - 4);
+        g.fillText(String(b.number), box.scrollLeft + 6, y - 4);
       }
 
       // falling notes
       const down = new Map<number, number>();
+      let left = Infinity;
+      let right = -Infinity;
       for (const f of falls) {
         if (f.from > now + WINDOW) break;
         if (f.to < now) continue;
+        left = Math.min(left, xOf(f.midi));
+        right = Math.max(right, xOf(f.midi) + wOf(f.midi));
         if (f.from <= now) down.set(f.midi, f.hue);
         const x = xOf(f.midi) + 1;
         const w = wOf(f.midi) - 2;
@@ -165,16 +175,35 @@ export function PianoRoll() {
           g.strokeRect(xOf(m) + 0.5, top + 0.5, bw - 1, kh * 0.62 - 1);
         }
       }
+
+      // keep the notes on screen when the keyboard does not fit
+      const view = box.clientWidth;
+      if (W > view + 1 && right > left && (left < box.scrollLeft || right > box.scrollLeft + view)) {
+        const to = Math.max(0, Math.min(W - view, (left + right) / 2 - view / 2));
+        if (Math.abs(to - aim) > kw) {
+          box.scrollTo({ left: to, behavior: aim < 0 ? 'auto' : 'smooth' });
+          aim = to;
+        }
+      }
     };
     draw();
     const unsub = useStore.subscribe((now, was) => now.playPos !== was.playPos && draw());
     const size = new ResizeObserver(draw);
     size.observe(cv);
+    // bar numbers stay at the left edge of what is on screen
+    box.addEventListener('scroll', draw, { passive: true });
     return () => {
       unsub();
       size.disconnect();
+      box.removeEventListener('scroll', draw);
     };
   }, [falls, lo, hi, bars, flow]);
 
-  return <canvas className="piano-roll" ref={canvas} aria-label="Falling notes over a piano keyboard" />;
+  let keys = 0;
+  for (let m = lo; m < hi; m++) if (!isBlack(m)) keys++;
+  return (
+    <div className="piano-wrap" ref={scroller}>
+      <canvas className="piano-roll" ref={canvas} style={{ minWidth: keys * MIN_KEY }} aria-label="Falling notes over a piano keyboard" />
+    </div>
+  );
 }

@@ -1,4 +1,4 @@
-import { useState, type ButtonHTMLAttributes, type CSSProperties, type ReactNode } from 'react';
+import { useEffect, useState, type ButtonHTMLAttributes, type CSSProperties, type ReactNode } from 'react';
 import { TPQ, val } from '../model/types';
 
 /** A SMuFL glyph from the music font, optically centred in a square. */
@@ -53,6 +53,19 @@ export function durName(d: number): string {
   const dotted = DURS.find((x) => x.base * 1.5 === d);
   if (dotted) return `dotted ${dotted.name.toLowerCase()}`;
   return `${+(d / TPQ).toFixed(2)} beats`;
+}
+
+/** True while the CSS media query matches (kept in step with the stylesheet's breakpoints). */
+export function useMedia(query: string): boolean {
+  const [hit, setHit] = useState(() => typeof matchMedia !== 'undefined' && matchMedia(query).matches);
+  useEffect(() => {
+    const mq = matchMedia(query);
+    const on = () => setHit(mq.matches);
+    on();
+    mq.addEventListener('change', on);
+    return () => mq.removeEventListener('change', on);
+  }, [query]);
+  return hit;
 }
 
 export function Kbd({ children }: { children: ReactNode }) {

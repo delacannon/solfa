@@ -1,4 +1,4 @@
-import { BookOpen, Check, ChevronLeft, ChevronRight, Timer, VolumeX, GraduationCap, Music, SkipBack, X, Circle, Command, Piano, Repeat, Minus, Play as PlayIcon, Plus, Redo2, Speaker, Square, Undo2, Video } from 'lucide-react';
+import { BookOpen, Check, ChevronLeft, ChevronRight, Timer, VolumeX, GraduationCap, Music, PanelRight, SkipBack, X, Circle, Command, Piano, Repeat, Minus, Play as PlayIcon, Plus, Redo2, Speaker, Square, Undo2, Video } from 'lucide-react';
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { barAt, barMap, tempoAtBar } from '../model/time';
 import { WHOLE, type Mode } from '../model/types';
@@ -28,7 +28,12 @@ function ModeSwitch() {
   const [bar, setBar] = useState({ left: 0, width: 0 });
   useLayoutEffect(() => {
     const el = refs.current[mode];
-    if (el) setBar({ left: el.offsetLeft, width: el.offsetWidth });
+    const place = () => el && setBar({ left: el.offsetLeft, width: el.offsetWidth });
+    place();
+    // the tabs change size with the window (and once the fonts arrive)
+    window.addEventListener('resize', place);
+    void document.fonts?.ready.then(place);
+    return () => window.removeEventListener('resize', place);
   }, [mode]);
   return (
     <nav className="modes" aria-label="Modes">
@@ -82,7 +87,7 @@ function Transport() {
   );
 }
 
-function TopBar() {
+function TopBar({ panel, onPanel }: { panel: boolean; onPanel?: () => void }) {
   const project = useStore((s) => s.project);
   const flow = useStore((s) => activeFlow(s));
   const canUndo = useStore((s) => s.past.length > 0);
@@ -115,12 +120,17 @@ function TopBar() {
           <Tool tip="Undo" keys="Ctrl Z" side="bottom" disabled={!canUndo} onClick={cmd.undo}>
             <Undo2 size={16} />
           </Tool>
-          <Tool tip="Redo" keys="Ctrl Shift Z" side="bottom" disabled={!canRedo} onClick={cmd.redo}>
+          <Tool tip="Redo" keys="Ctrl Shift Z" side="bottom" className="tool-redo" disabled={!canRedo} onClick={cmd.redo}>
             <Redo2 size={16} />
           </Tool>
           <Tool tip="All commands" keys="Ctrl K" side="bottom" onClick={() => cmd.togglePalette()}>
             <Command size={16} />
           </Tool>
+          {onPanel && (
+            <Tool tip={panel ? 'Hide the side panel' : 'Show the side panel'} side="bottom" className="panel-toggle" on={panel} aria-expanded={panel} onClick={onPanel}>
+              <PanelRight size={16} />
+            </Tool>
+          )}
         </div>
       </div>
     </header>
@@ -273,6 +283,10 @@ export function App() {
   const toast = useStore((s) => s.toast);
   const study = useStore((s) => s.study);
   const studyView = useStore((s) => s.studyView);
+  // small screens: the inspector is a drawer, opened from the top bar
+  const [panel, setPanel] = useState(false);
+  useEffect(() => setPanel(false), [mode, study]);
+  const hasPanel = mode === 'write' || mode === 'engrave' || mode === 'print';
   if (study)
     return (
       <div className="app study">
@@ -287,8 +301,8 @@ export function App() {
       </div>
     );
   return (
-    <div className={`app mode-${mode}`}>
-      <TopBar />
+    <div className={`app mode-${mode} ${panel ? 'panel-open' : ''}`}>
+      <TopBar panel={panel} onPanel={hasPanel ? () => setPanel(!panel) : undefined} />
       <main className="main" key={mode === 'setup' || mode === 'play' ? mode : 'score'}>
         {mode === 'setup' && <Setup />}
         {mode === 'play' && <Play />}
@@ -299,6 +313,7 @@ export function App() {
             {mode === 'write' && <WriteInspector />}
             {mode === 'engrave' && <EngraveInspector />}
             {mode === 'print' && <PrintInspector />}
+            {panel && <div className="panel-scrim" onPointerDown={() => setPanel(false)} />}
           </>
         )}
       </main>
@@ -428,10 +443,10 @@ function StudyBar() {
           <button className={`study-btn ${keyboards ? 'on' : ''}`} aria-pressed={keyboards} onClick={() => cmd.setOpt({ keyboards: !keyboards })} title="Piano keys under the staff">
             <Piano size={14} /> Keys
           </button>
-          <button className={`study-btn ${mt32 === 'on' ? 'on' : ''}`} aria-pressed={mt32 === 'on'} disabled={mt32 === 'loading'} onClick={() => void cmd.toggleMt32()} title="MT-32 sound">
+          <button className={`study-btn study-extra ${mt32 === 'on' ? 'on' : ''}`} aria-pressed={mt32 === 'on'} disabled={mt32 === 'loading'} onClick={() => void cmd.toggleMt32()} title="MT-32 sound">
             <Speaker size={14} /> MT-32
           </button>
-          <button className={`study-btn ${spread ? 'on' : ''}`} aria-pressed={spread} onClick={cmd.toggleSpread} title="Pages side by side">
+          <button className={`study-btn study-extra ${spread ? 'on' : ''}`} aria-pressed={spread} onClick={cmd.toggleSpread} title="Pages side by side">
             <BookOpen size={14} />
           </button>
           <span className="study-group" role="group" aria-label="Zoom">
@@ -447,7 +462,7 @@ function StudyBar() {
           </span>
         </>
       )}
-      <button className="study-btn" aria-label="Leave the study view" title="Leave (Esc)" onClick={() => cmd.toggleStudy()}>
+      <button className="study-btn study-close" aria-label="Leave the study view" title="Leave (Esc)" onClick={() => cmd.toggleStudy()}>
         <X size={15} />
       </button>
     </header>

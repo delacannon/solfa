@@ -2556,9 +2556,14 @@ button.input-bar:hover {
   right: 12px;
 }
 
-.piano-roll {
+.piano-wrap {
   flex: 1;
   min-width: 0;
+  overflow-x: auto;
+  overflow-y: hidden;
+  background: #14110d;
+}
+.piano-roll {
   width: 100%;
   height: 100%;
   display: block;
@@ -2601,4 +2606,478 @@ button.input-bar:hover {
 }
 .study-hint {
   opacity: 0.6;
+}
+
+/* ───────── small screens ─────────
+   ≤1200 the top bar tightens · ≤900 (tablets) it takes two rows and the inspector is a drawer ·
+   ≤600 (phones) the note tools lie along the bottom. Play.tsx and ScoreView.tsx share these widths. */
+.app {
+  height: 100dvh;
+}
+button,
+.page,
+.roll,
+.ruler {
+  touch-action: manipulation;
+}
+.panel-toggle,
+.panel-scrim {
+  display: none;
+}
+/* fingers do not hover: no tooltips left hanging after a tap, and row actions always at hand */
+@media (hover: none) {
+  .tip {
+    display: none;
+  }
+  .card-actions {
+    opacity: 1;
+  }
+  .card:hover {
+    transform: none;
+  }
+}
+@media (pointer: coarse) {
+  /* 16px keeps iOS from zooming the page when a field takes focus */
+  .text-input,
+  .prog-input,
+  .prog-preset,
+  .doc-title,
+  .editable.inline,
+  .editable.flow-input,
+  .study-tool input,
+  .frame-row select,
+  .frame-row input[type='number'] {
+    font-size: 16px;
+  }
+  .view-toggle,
+  .zoom button {
+    height: 28px;
+    min-width: 28px;
+  }
+  .icon-btn {
+    width: 34px;
+    height: 34px;
+  }
+  .ms {
+    width: 30px;
+    height: 30px;
+  }
+  input[type='range'] {
+    height: 28px;
+  }
+}
+
+@media (max-width: 1200px) {
+  .topbar {
+    grid-template-columns: minmax(0, 1fr) auto auto;
+    gap: 0 10px;
+    padding: 0 10px 0 14px;
+  }
+  .modes-idx {
+    display: none;
+  }
+  .modes button {
+    padding: 0 11px;
+  }
+  .layout-picker > .select {
+    width: 124px;
+  }
+  .top-right {
+    gap: 8px;
+  }
+  /* study view: the controls wrap instead of running under the title */
+  .app.study {
+    grid-template-rows: auto auto minmax(0, 1fr);
+  }
+  .study-bar {
+    flex-wrap: wrap;
+    gap: 6px 8px;
+    padding: 7px 10px;
+  }
+  .study-title {
+    display: none;
+  }
+  .study-bar .study-btn.study-close {
+    position: static;
+    margin-left: auto;
+  }
+  .study-tools {
+    justify-content: safe center;
+    min-height: 40px;
+    scrollbar-width: none;
+  }
+  .study-tools::-webkit-scrollbar {
+    display: none;
+  }
+  .study-tools > * {
+    flex: none;
+  }
+}
+
+@media (max-width: 900px) {
+  .app {
+    grid-template-rows: auto minmax(0, 1fr) auto;
+  }
+  .topbar {
+    grid-template-columns: minmax(0, 1fr) auto;
+    grid-template-rows: 48px 40px;
+  }
+  .modes {
+    grid-column: 1 / -1;
+    grid-row: 2;
+    height: 40px;
+    justify-content: safe center;
+    margin: 0 -10px 0 -14px;
+    padding: 0 6px;
+    border-top: 1px solid var(--line);
+    overflow-x: auto;
+    overflow-y: hidden;
+    scrollbar-width: none;
+  }
+  .modes::-webkit-scrollbar {
+    display: none;
+  }
+  .modes button {
+    flex: none;
+    padding: 0 14px;
+  }
+  .modes-lbl {
+    font-size: 19px;
+  }
+  .modes-mark {
+    bottom: 0;
+  }
+  .doc-title {
+    max-width: none;
+  }
+
+  /* the inspector slides in over the score */
+  .main {
+    position: relative;
+    overflow: hidden;
+  }
+  .panel-toggle {
+    display: grid;
+  }
+  .inspector {
+    position: absolute;
+    top: 0;
+    right: 0;
+    bottom: 0;
+    z-index: 46;
+    width: min(320px, 88vw);
+    transform: translateX(104%);
+    visibility: hidden;
+    transition: transform 0.28s var(--ease), visibility 0s 0.28s;
+    box-shadow: -24px 0 60px -10px rgba(0, 0, 0, 0.75);
+    overscroll-behavior: contain;
+  }
+  .panel-open .inspector {
+    transform: none;
+    visibility: visible;
+    transition: transform 0.28s var(--ease);
+  }
+  .panel-scrim {
+    display: block;
+    position: absolute;
+    inset: 0;
+    z-index: 45;
+    background: rgba(8, 6, 4, 0.5);
+    animation: scrim 0.18s;
+  }
+
+  .pages {
+    gap: 22px;
+    padding: 56px 16px 100px;
+  }
+  .pages.spread {
+    gap: 22px 3px;
+  }
+
+  /* the status bar keeps its switches; the keyboard hints make way */
+  .status {
+    min-height: 36px;
+    padding: 0 10px;
+  }
+  .status-hint {
+    display: none;
+  }
+  .status-right {
+    flex: 1;
+    min-width: 0;
+    gap: 10px;
+    overflow-x: auto;
+    scrollbar-width: none;
+  }
+  .status-right::-webkit-scrollbar {
+    display: none;
+  }
+  .status-right > * {
+    flex: none;
+  }
+  .status-version {
+    margin-left: auto;
+  }
+  .toast {
+    bottom: 56px;
+  }
+
+  .setup {
+    padding: 28px 20px 70px;
+  }
+  .setup-head {
+    flex-direction: column;
+    align-items: stretch;
+    gap: 18px;
+    padding-bottom: 20px;
+    margin-bottom: 22px;
+  }
+  .setup-by {
+    width: auto;
+  }
+  .col-note {
+    min-height: 0;
+  }
+}
+
+@media (max-width: 600px) {
+  .topbar {
+    grid-template-columns: auto minmax(0, 1fr);
+    padding: 0 6px 0 10px;
+    gap: 0 8px;
+  }
+  .modes {
+    margin: 0 -6px 0 -10px;
+    padding: 0 2px;
+  }
+  .modes button {
+    padding: 0 11px;
+  }
+  .modes-lbl {
+    font-size: 18px;
+  }
+  /* the title is edited in Setup; recording needs a MIDI keyboard; redo lives in the commands */
+  .wordmark,
+  .brand-sep,
+  .doc-title,
+  .transport-tempo,
+  .rec-btn,
+  .tool-redo {
+    display: none;
+  }
+  .top-right {
+    min-width: 0;
+    gap: 6px;
+  }
+  .transport {
+    gap: 8px;
+    padding: 0 10px 0 4px;
+    flex: none;
+  }
+  .top-right > .select {
+    min-width: 0;
+    flex: 0 1 96px;
+    padding: 0 22px 0 9px;
+    background-position: right 8px center;
+  }
+  .layout-picker {
+    position: static;
+    min-width: 0;
+    flex: 0 1 108px;
+  }
+  .layout-picker > .select {
+    width: 100%;
+    padding: 0 22px 0 9px;
+    background-position: right 8px center;
+  }
+  /* the menu spans the screen under its button, wherever the button sits */
+  .layout-menu {
+    position: fixed;
+    left: 8px;
+    right: 8px;
+    top: auto;
+    margin-top: 6px;
+    max-height: 60vh;
+  }
+  .layout-menu button {
+    max-width: none;
+    padding: 10px;
+  }
+  .top-tools {
+    gap: 0;
+  }
+
+  /* note tools: a strip along the bottom, swiped sideways */
+  .mode-write .main {
+    flex-direction: column;
+  }
+  .desk {
+    min-height: 0;
+  }
+  .rail {
+    order: 2;
+    width: 100%;
+    height: 50px;
+    flex-direction: row;
+    padding: 0 8px;
+    border-right: 0;
+    border-top: 1px solid var(--line);
+    overflow-x: auto;
+    overflow-y: hidden;
+  }
+  .rail .tool {
+    width: 40px;
+    height: 40px;
+  }
+  .rail-sep {
+    width: 1px;
+    height: 22px;
+    margin: 0 5px;
+  }
+  .inspector {
+    width: min(340px, 90vw);
+  }
+
+  .pages {
+    gap: 16px;
+    padding: 52px 10px 80px;
+  }
+  .input-bar span {
+    display: none;
+  }
+  .popover {
+    width: min(320px, calc(100vw - 24px));
+  }
+  .status-right > span:not(.zoom):not(.status-armed) {
+    display: none;
+  }
+
+  .setup {
+    padding: 20px 14px 60px;
+  }
+  .setup-title {
+    font-size: clamp(30px, 9.5vw, 44px);
+  }
+  .setup-sub,
+  .setup-by .editable {
+    font-size: 19px;
+  }
+  .setup-cols {
+    gap: 26px;
+  }
+  .col h2 {
+    font-size: 26px;
+  }
+  .card {
+    gap: 9px;
+    padding: 12px 8px 12px 12px;
+  }
+  .card-actions {
+    flex-wrap: wrap;
+    justify-content: flex-end;
+    max-width: 68px;
+  }
+
+  .scrim {
+    padding-top: 6vh;
+  }
+  .palette-input {
+    padding: 12px 12px 12px 14px;
+  }
+  .palette-input input {
+    font-size: 20px;
+    min-width: 0;
+  }
+  .palette-group {
+    width: 58px;
+  }
+  .palette-list .kbd {
+    display: none;
+  }
+  .palette-list {
+    max-height: 62vh;
+  }
+  .picker-body {
+    max-height: 68vh;
+  }
+
+  /* play: a slim column of names (Play.tsx narrows it to match) */
+  .lane-head {
+    padding: 10px 8px 10px 10px;
+  }
+  .lane-name {
+    font-size: 17px;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .lane-sound {
+    font-size: 8.5px;
+    letter-spacing: 0.06em;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .lane-vol {
+    display: none;
+  }
+  .lane-ctl {
+    gap: 4px;
+  }
+  .lane-ctl input {
+    min-width: 0;
+    margin-left: 2px;
+  }
+
+  .study-pos,
+  .study-extra,
+  .study-hint {
+    display: none;
+  }
+  .study-bar .layout-picker {
+    flex: 0 1 120px;
+  }
+  .study-btn,
+  .study-group button {
+    padding: 0 8px;
+  }
+  .study-tools {
+    gap: 10px;
+    padding: 0 10px;
+  }
+}
+
+/* a phone on its side: little height, so the chrome slims down */
+@media (max-height: 480px) and (max-width: 900px) {
+  .topbar {
+    grid-template-columns: auto auto minmax(0, 1fr);
+    grid-template-rows: 44px;
+  }
+  .modes {
+    grid-column: auto;
+    grid-row: auto;
+    height: 44px;
+    margin: 0;
+    border-top: 0;
+    min-width: 0;
+  }
+  .modes button {
+    padding: 0 9px;
+  }
+  .modes-lbl {
+    font-size: 17px;
+  }
+  .wordmark,
+  .brand-sep,
+  .doc-title,
+  .transport-tempo,
+  .rec-btn {
+    display: none;
+  }
+  .status {
+    min-height: 30px;
+  }
+  .pages {
+    padding-top: 48px;
+  }
 }
